@@ -601,13 +601,10 @@ func (c *Core) session(ctx context.Context, ch *character, gc *game.Client) {
 func ptr[T any](v T) *T { return &v }
 
 // showThought is the thought as the owner reads it: without a leading own name (small models write it whatever the
-// prompt says), with the current room's id replaced by its name.
+// prompt says), with the current room's id replaced by its name. The caller holds ch.mu.
 func (c *Core) showThought(ch *character, t string) string {
-	ch.mu.Lock()
-	name := ch.rec.Name
 	room := jvGet(ch.rec.Obs, "room")
-	ch.mu.Unlock()
-	t = playkit.StripName(t, name)
+	t = playkit.StripName(t, ch.rec.Name)
 	if id, rn := jvGet(room, "id").Text(), jvGet(room, "name").Text(); id != "" && rn != "" {
 		t = strings.ReplaceAll(t, id, rn)
 	}
