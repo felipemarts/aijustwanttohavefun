@@ -79,6 +79,8 @@ type Req = {
   /** Safe to send again after a timeout or a 5xx. */
   repeatable: boolean;
   signal?: AbortSignal;
+  /** A route of the spectator API (`/api/public`): never carries a key, and its answers have no `ok`. */
+  spectator?: boolean;
 };
 
 /**
@@ -151,6 +153,19 @@ export class GameClient {
 
   profile(name: string, signal?: AbortSignal): Promise<Profile> {
     return this.call<Profile>({ method: 'GET', path: `/agents/${encodeURIComponent(name)}`, repeatable: true, signal }, true);
+  }
+
+  /**
+   * `GET /api/public/world`, the spectator map (every room's zone, flags and exits), member order kept (playkit
+   * README 10.1). Public: no key is sent.
+   */
+  async publicWorld(signal?: AbortSignal): Promise<JV> {
+    return ordered(await this.call<unknown>({ method: 'GET', path: '/world', repeatable: true, signal, spectator: true }, false));
+  }
+
+  /** `GET /api/public/rooms/<id>`: a room's live monsters with their levels, its NPCs (playkit README 10.1). Public. */
+  async publicRoom(id: string, signal?: AbortSignal): Promise<JV> {
+    return ordered(await this.call<unknown>({ method: 'GET', path: `/rooms/${encodeURIComponent(id)}`, repeatable: true, signal, spectator: true }, false));
   }
 
   /** Every action's params as JSON Schema: `GET /schema`, or `GET /help` on a server without it. */
@@ -292,14 +307,14 @@ export class GameClient {
         const msg = typeof err?.message === 'string' ? err.message : `The game server answered HTTP ${res.status}.`;
         throw new GameError(code, this.o.redactor.scrub(msg), res.status);
       }
-      if (ok !== true && ok !== false) throw new GameError('BAD_RESPONSE', 'The game server sent an unexpected answer.', res.status);
+      if (ok !== true && ok !== false && !req.spectator) throw new GameError('BAD_RESPONSE', 'The game server sent an unexpected answer.', res.status);
       return body as T;
     }
   }
 
   private url(req: Req): string {
     const q = req.query ? `?${new URLSearchParams(req.query).toString()}` : '';
-    return `${this.baseUrl}/api/v1${req.path}${q}`;
+    return `${this.baseUrl}${req.spectator ? '/api/public' : '/api/v1'}${req.path}${q}`;
   }
 
   private async init(req: Req, signal: AbortSignal): Promise<RequestInit> {

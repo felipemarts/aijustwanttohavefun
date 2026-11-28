@@ -29,7 +29,9 @@ async function until(cond: () => Promise<boolean>, ms: number): Promise<void> {
 describe('end to end with the model stub over HTTP', () => {
   it('plays 20+ turns through retry, fallback, a refused schema, a 429 and a timeout', async () => {
     const stub = await startModelStub({
-      faults: { 2: 'garbage', 5: 'off-menu', 6: 'garbage', 9: 'refuse-schema', 13: '429', 17: 'timeout' },
+      // Request 1 is turn 1, 2 and 3 turn 2 (garbage, then a valid retry), 4 and 5 turn 3 (off-menu, then garbage:
+      // the fallback).
+      faults: { 2: 'garbage', 4: 'off-menu', 5: 'garbage', 9: 'refuse-schema', 13: '429', 17: 'timeout' },
       hangMs: 5_000,
       prefer: ['talk', 'move'],
     });
@@ -38,6 +40,8 @@ describe('end to end with the model stub over HTTP', () => {
     const fetch: Fetch = (url, init) => (url.startsWith(game.base) ? game.fetch(url, init) : nodeFetch(url, init));
     const cfg = JSON.parse(PLAYKIT_JSON) as Config;
     cfg.requests.turnGapMs = 20;
+    // A session that ends early (v2: no valid answer and no fallback on the menu) resumes soon.
+    cfg.pace.active.gapSeconds = 1;
     const core = await LocalCore.create({
       ports: { vault: new MemoryKeyVault(), storage: new MemoryStorage(), files: new MemoryModelFiles(), runtime: new FakeRuntime(), clock: systemClock, fetch, random: nodeRandom },
       brain: new Playkit(new Kit(cfg)),
@@ -48,6 +52,9 @@ describe('end to end with the model stub over HTTP', () => {
     closers.push(() => core.close());
     expect((await core.setEngine({ kind: 'openai', url: stub.url })).status).toBe('ready');
     const c = await core.createCharacter({ ...newChar(), pace: 'active' });
+    // Playkit v2 puts the fallbacks (quest_list, inventory) on the menu only without a concrete next step, or for an
+    // owner's command (README 10.2): this one covers the first turns, the fallback one among them.
+    await core.command(c.id, 'Look over your quests and your bag.');
     await until(async () => (await core.stats(c.id)).turns >= 22, 40_000);
     await core.control(c.id, false);
     const st = await core.stats(c.id);

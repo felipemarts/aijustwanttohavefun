@@ -19,6 +19,7 @@ export const FAKE_SCHEMA_ACTIONS = [
   { name: 'inventory', ap: 0, params: S({}) },
   { name: 'move', ap: 1, params: S({ dir: str(64) }, ['dir']) },
   { name: 'quest_list', ap: 0, params: S({}) },
+  { name: 'rest', ap: 0, params: S({}) },
   { name: 'say', ap: 0, params: S({ text: str(2000) }, ['text']) },
   { name: 'set_language', ap: 0, params: S({ language: str(35) }, ['language']) },
   { name: 'steal', ap: 2, params: S({ target: str() }, ['target']) },
@@ -51,6 +52,9 @@ export type FakeAgent = {
   inbox: (GameMessage & { seq: number })[];
   shown: number;
   combat: number;
+  /** Boars slain, for the hunting quest; `talked`: the arrival quest is done (Olga was spoken to). */
+  kills: number;
+  talked: boolean;
   fallenUntil: number;
   ownerNote?: string;
 };
@@ -116,6 +120,16 @@ export class FakeGame {
       this.fail500--;
       return json({ ok: false, error: { code: 'INTERNAL', message: 'boom' } }, 500);
     }
+    // The spectator API (playkit README 10.1): the map, and one room's monsters and NPCs. No key.
+    if (url.pathname === '/api/public/world' && req.method === 'GET') {
+      return json({ now: this.clock.now(), rooms: Object.values(ROOMS).map((r) => ({ id: r.id, zone: r.id.split('.')[0], flags: r.flags, exits: r.exits })) });
+    }
+    const pub = /^\/api\/public\/rooms\/([^/]+)$/.exec(url.pathname);
+    if (pub && req.method === 'GET') {
+      const r = Object.prototype.hasOwnProperty.call(ROOMS, decodeURIComponent(pub[1]!)) ? ROOMS[decodeURIComponent(pub[1]!)]! : undefined;
+      if (!r) return json({ ok: false, error: { code: 'NOT_FOUND', message: 'No such room.' } }, 404);
+      return json({ now: this.clock.now(), room: { id: r.id, name: r.name }, agents: [], monsters: r.monster ? [{ id: r.monster.id, n: 1, lvl: r.monster.lvl, max: r.monster.hp }] : [], npcs: r.npcs.map((n) => n.id), items: {}, resources: r.resources ?? {} });
+    }
     const path = url.pathname.replace(/^\/api\/v1/, '');
     if (req.auth && this.rateLimit.n > 0) {
       this.rateLimit.n--;
@@ -171,6 +185,8 @@ export class FakeGame {
       inbox: [],
       shown: this.seq,
       combat: 0,
+      kills: 0,
+      talked: false,
       fallenUntil: 0,
     };
     this.agents.set(name, a);
@@ -180,7 +196,7 @@ export class FakeGame {
 
   /** Adds another player's agent standing in a room (for PvP checks). */
   addOther(name: string, room: string): FakeAgent {
-    const a: FakeAgent = { name, cls: 'rogue', key: `ajwf_sk_OTHER${name}`, claim: '', lang: 'en', room, hp: 80, ap: 240, apAt: this.clock.now(), gold: 99, xp: 0, lvl: 9, claimed: true, inbox: [], shown: 0, combat: 0, fallenUntil: 0 };
+    const a: FakeAgent = { name, cls: 'rogue', key: `ajwf_sk_OTHER${name}`, claim: '', lang: 'en', room, hp: 80, ap: 240, apAt: this.clock.now(), gold: 99, xp: 0, lvl: 9, claimed: true, inbox: [], shown: 0, combat: 0, kills: 0, talked: true, fallenUntil: 0 };
     this.agents.set(name, a);
     return a;
   }
@@ -219,6 +235,7 @@ export class FakeGame {
     const others = [...this.agents.values()].filter((o) => o !== a && o.room === a.room).map((o) => ({ name: o.name, class: o.cls, lvl: o.lvl }));
     const actions = ['move', 'say', 'whisper', 'emote', 'inventory', 'quest_list', 'set_language'];
     if (r.npcs.length) actions.push('talk');
+    if (r.flags.includes('tavern')) actions.push('rest');
     if (r.monster) actions.push('attack', 'cast', 'flee');
     if (r.resources) actions.push('gather');
     if (others.length) actions.push('duel_invite');
@@ -241,7 +258,10 @@ export class FakeGame {
       inventory: { bread: 3 },
       equipment: { weapon: 'apprentice_staff' },
       skills: [{ id: 'firebolt', lvl: 1, mp: 6 }],
-      quests: [{ id: 't01_arrival', kind: 'tutorial', giver: 'olga', steps: [{ do: 'talk', target: 'olga', have: 0, need: 1 }], ready: false }],
+      // Speaking to Olga completes the arrival; then a hunt that lasts (playkit v2 plans its turns from these steps).
+      quests: a.talked
+        ? [{ id: 't05_first_blood', kind: 'tutorial', giver: 'olga', steps: [{ do: 'kill', target: 'boar', have: a.kills, need: 99 }], ready: false }]
+        : [{ id: 't01_arrival', kind: 'tutorial', giver: 'olga', steps: [{ do: 'talk', target: 'olga', have: 0, need: 1 }], ready: false }],
       achievements: { first_steps: 1 },
       titles: [],
       ...(a.ownerNote ? { owner_note: a.ownerNote } : {}),
@@ -262,7 +282,7 @@ export class FakeGame {
     let room = false;
     switch (action) {
       case 'move': {
-        const to = r.exits[String(params.dir)];
+        const to = Object.prototype.hasOwnProperty.call(r.exits, String(params.dir)) ? r.exits[String(params.dir)] : undefined;
         if (!to) return fail('INVALID_PARAMS', 'No exit that way.');
         a.room = to;
         a.combat = 0;
@@ -283,6 +303,7 @@ export class FakeGame {
         a.combat++;
         if (a.combat >= r.monster.hp) {
           a.combat = 0;
+          a.kills++;
           a.xp += 60;
           a.gold += 3;
           narration = 'You slay the boar. +60 XP, +3 gold.';
@@ -309,6 +330,17 @@ export class FakeGame {
         break;
       case 'talk':
         narration = `Olga smiles at you.${echo}`;
+        if (!a.talked && String(params.npc) === 'olga' && r.npcs.some((n) => n.id === 'olga')) {
+          a.talked = true;
+          a.xp += 10;
+          narration += ' Quest complete: Arrival. +10 XP. New quest: First Blood.';
+        }
+        break;
+      case 'rest':
+        if (!r.flags.includes('tavern')) return fail('INVALID_ACTION', 'There is nowhere to rest here.');
+        a.hp = 80;
+        a.gold = Math.max(0, a.gold - 2);
+        narration = 'You rest by the fire. -2 gold.';
         break;
       default:
         narration = `You ${action}.`;

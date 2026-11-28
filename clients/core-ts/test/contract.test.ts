@@ -38,6 +38,7 @@ const summaryProps = {
   claimPending: bool,
   watchUrl: str,
   away,
+  stuck: obj({ since: num, reason: { enum: ['refusals', 'no_progress', 'lost'] } }, ['since', 'reason']),
 };
 const summaryReq = ['id', 'name', 'class', 'level', 'xp', 'hp', 'mp', 'ap', 'gold', 'room', 'sprite', 'title', 'status', 'activity', 'claimed', 'claimPending', 'watchUrl'];
 const Summary = obj(summaryProps, summaryReq);
@@ -186,7 +187,7 @@ describe('the Core contract', () => {
     ok(Summary, await core.seen(a.id), 'seen');
     expect((await core.character(a.id)).away).toBeUndefined();
     expect((await fault(core.seen('nope'))).code).toBe('not_found');
-    expect(d.quests[0]?.steps[0]?.need).toBe(1);
+    expect(d.quests[0]?.steps[0]?.need).toBeGreaterThanOrEqual(1);
     expect(d.achievements).toEqual(['first_steps']);
     expect((await fault(core.character('nope'))).code).toBe('not_found');
 

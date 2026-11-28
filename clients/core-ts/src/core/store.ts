@@ -81,8 +81,10 @@ export type CharacterRecord = {
   obsJson?: string;
   meJson?: string;
   meAt?: number;
-  /** The playkit memory (notes, recent, chat, noteWait, world, told), as JSON text. */
+  /** The playkit memory (notes, recent, chat, noteWait, world, told, and the v2 counters), as JSON text. */
   memoryJson?: string;
+  /** `CharacterSummary.stuck` (playkit README 10.7): set when a reason first appears, cleared with it. */
+  stuck?: { reason: 'refusals' | 'no_progress' | 'lost'; since: number };
   /** The owner's command and the turns it stays in the prompt. */
   command?: { text: string; turnsLeft: number };
   pendingAct?: PendingAct;

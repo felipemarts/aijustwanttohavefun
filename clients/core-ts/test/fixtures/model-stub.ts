@@ -94,8 +94,15 @@ export async function startModelStub(opts: StubOptions = {}) {
     const start = lines.indexOf('Actions you can take now (params, AP cost):');
     if (start < 0) return null;
     const sigs: { name: string; sig: string }[] = [];
+    let quoted = false;
     for (const l of lines.slice(start + 1)) {
-      const m = /^(\w+) (.*) \(\d+ AP\)$/.exec(l);
+      // v2: an option may carry another player's line under it, inside <chat>.
+      if (l === '<chat>' || l === '</chat>') {
+        quoted = l === '<chat>';
+        continue;
+      }
+      if (quoted) continue;
+      const m = /^(\w+) (.*?) \(\d+ AP\)(?: - .*)?$/.exec(l);
       if (!m) break;
       sigs.push({ name: m[1]!, sig: m[2]! });
     }

@@ -28,6 +28,7 @@ export type TextKey =
   | 'why_turns'
   | 'why_ap'
   | 'why_none'
+  | 'why_recover'
   | 'fallback'
   | 'memory'
   | 'claimed'
@@ -64,6 +65,7 @@ const EN: Record<TextKey, string> = {
   why_turns: 'its turns for this session are done',
   why_ap: 'out of action points',
   why_none: 'nothing it could do',
+  why_recover: 'resting to recover HP',
   fallback: 'The AI did not give a valid action twice; it fell back to a safe one.',
   memory: 'It tidied up its notes.',
   claimed: 'Its owner claimed it: it can talk now.',
@@ -98,6 +100,7 @@ const PT_BR: TextTable = {
   why_turns: 'acabaram os turnos desta sessão',
   why_ap: 'sem pontos de ação',
   why_none: 'nada que pudesse fazer',
+  why_recover: 'descansando para recuperar PV',
   fallback: 'A IA não deu uma ação válida duas vezes; usou uma ação segura.',
   memory: 'Organizou as anotações.',
   claimed: 'O dono o reivindicou: agora pode falar.',

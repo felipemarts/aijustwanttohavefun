@@ -38,9 +38,9 @@ import { arr, at, get, has, isObj, isTrue, members, num, obj, parse, text, write
 import type { PaceName } from '../playkit/kit.ts';
 import type { SchemaDoc } from '../playkit/schema.ts';
 import { clip } from '../playkit/text.ts';
-import type { Decision, GameErr, Last, Memory, Message } from '../playkit/types.ts';
+import type { Decision, GameErr, Last, Memory, Message, WorldMap } from '../playkit/types.ts';
 import type { Ports, TimerHandle } from '../ports.ts';
-import { PriorityLock } from '../util/async.ts';
+import { PriorityLock, deadline } from '../util/async.ts';
 import { CoreFault, FAULT, isAbort } from '../util/errors.ts';
 import { Ids, webRandom } from '../util/ids.ts';
 import { Redactor } from '../util/redact.ts';
@@ -80,7 +80,14 @@ export type LocalCoreOptions = {
   engineTimeoutMs?: number;
 };
 
-type Session = { turns: number; last: Last | null; events: string[] };
+/** A session in progress; `map` is the server's public map (playkit README 10.1), null when it has none. */
+type Session = { turns: number; last: Last | null; events: string[]; map: WorldMap | null };
+
+/** How long the public map of a server is kept (README 10.1: fetched at the start of a session, cached an hour). */
+const MAP_TTL = 60 * 60_000;
+/** Longest wait for one room of the spectator API while probing. */
+const PROBE_TIMEOUT = 5_000;
+const STUCK_REASONS = ['refusals', 'no_progress', 'lost'] as const;
 
 type Live = {
   rec: CharacterRecord;
@@ -140,6 +147,7 @@ export class LocalCore implements Core {
   private listeners = new Set<(ev: CoreEvent) => void>();
   private clients = new Map<string, GameClient>();
   private docs = new Map<string, { at: number; doc: SchemaDoc; etag?: string }>();
+  private maps = new Map<string, { at: number; map: WorldMap | null }>();
   private server: CoreState['server'] = { reachable: false };
   private timer: TimerHandle | null = null;
   private timerAt = Infinity;
@@ -331,6 +339,55 @@ export class LocalCore implements Core {
     }
   }
 
+  /**
+   * The public map of a server (playkit README 10.1), fetched at most once an hour; null when the server has none
+   * (routes then use only the rooms seen). A failed fetch keeps the map fetched before.
+   */
+  private async worldMap(server: string, signal?: AbortSignal): Promise<WorldMap | null> {
+    const cached = this.maps.get(server);
+    if (cached && this.now - cached.at < MAP_TTL) return cached.map;
+    let map: WorldMap | null;
+    try {
+      map = this.brain.parseWorldMap(this.fromGame(await this.client(server).publicWorld(signal)));
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      map = cached?.map ?? null;
+    }
+    this.maps.set(server, { at: this.now, map });
+    return map;
+  }
+
+  /**
+   * README 10.1: reads the rooms behind the current exits whose danger is unknown, so routes never lead into a room
+   * far above the character's level. Best effort: a room that cannot be read stays unknown.
+   */
+  private async probe(live: Live): Promise<void> {
+    const client = this.client(live.rec.server);
+    for (const id of this.brain.toProbe(live.memory.world, live.obs)) {
+      const d = deadline(this.p.clock, PROBE_TIMEOUT, live.ctrl?.signal);
+      try {
+        this.brain.observeProbe(live.memory.world, id, this.fromGame(await client.publicRoom(id, d.signal)));
+      } catch {
+        if (live.ctrl?.signal.aborted) return;
+      } finally {
+        d.done();
+      }
+    }
+  }
+
+  /**
+   * README 10.7: the thought as the owner reads it: without a leading own name (small models write it whatever the
+   * prompt says), with the current room's id replaced by its name.
+   */
+  private showThought(live: Live, t: string): string {
+    const room = get(live.obs, 'room');
+    let out = this.brain.stripName(t, live.rec.name);
+    const id = text(get(room, 'id'));
+    const name = text(get(room, 'name'));
+    if (id !== '' && name !== '') out = out.replaceAll(id, name);
+    return out;
+  }
+
   private live(id: CharacterId): Live {
     const live = typeof id === 'string' ? this.chars.get(id) : undefined;
     if (!live) throw new CoreFault(FAULT.notFound, 'No such character on this device.');
@@ -469,6 +526,7 @@ export class LocalCore implements Core {
     if (status === 'blocked' && r.problem) out.problem = r.problem;
     const away = r.away;
     if (away.actions > 0 || away.highlights.length > 0 || away.deaths > 0) out.away = { ...away, highlights: [...away.highlights] };
+    if (r.stuck) out.stuck = { since: r.stuck.since, reason: r.stuck.reason };
     return out;
   }
 
@@ -985,7 +1043,10 @@ export class LocalCore implements Core {
     }
   }
 
-  /** README 6.1 step 1: schema, /look, /me, the world map, the look's chat lines. */
+  /**
+   * README 6.1 step 1: schema, /look, /me, the world map, the look's chat lines. v2 (README 10.1): the server's
+   * public map, the rooms behind the exits probed, and `track` once with the look's chat lines.
+   */
   private async startSession(live: Live): Promise<void> {
     const r = live.rec;
     const client = this.client(r.server);
@@ -1001,11 +1062,14 @@ export class LocalCore implements Core {
     r.stats.sessions++;
     this.updateSnapshot(live);
     await this.writeLog(live, { kind: 'system', text: this.t('session_start', { ap: r.snapshot?.ap[0] ?? 0 }) });
+    const map = await this.worldMap(r.server, live.ctrl?.signal);
+    await this.probe(live);
     const heard = this.brain.heard(get(look, 'messages'));
     if (!live.skipLookLog) for (const m of arr(get(look, 'messages'))) await this.logMessage(live, m);
     live.skipLookLog = false;
     this.brain.remember(live.memory, null, '', heard.chat);
-    live.session = { turns: 0, last: { action: 'look', params: obj(), ok: true, narration: text(get(look, 'narration')) }, events: heard.events };
+    this.brain.track(live.memory, { before: live.obs, after: live.obs, action: 'look', params: obj(), ok: true, chat: heard.chat, self: r.name, lost: false });
+    live.session = { turns: 0, last: { action: 'look', params: obj(), ok: true, narration: text(get(look, 'narration')) }, events: heard.events, map };
     r.waitReason = undefined;
     r.problem = undefined;
   }
@@ -1033,10 +1097,13 @@ export class LocalCore implements Core {
     }
   }
 
-  /** README 6.3: rest the pace's gap, and long enough for AP to come back to `resumeAt`. */
-  private async endSession(live: Live, why: 'why_turns' | 'why_ap' | 'why_none'): Promise<void> {
+  /**
+   * README 6.3: rest the pace's gap, and long enough for AP to come back to `resumeAt`; after a `recover` end (README
+   * 10.1), at least `planner.recoverWaitSeconds`.
+   */
+  private async endSession(live: Live, why: 'why_turns' | 'why_ap' | 'why_none' | 'why_recover'): Promise<void> {
     const ap = num(arr(at(live.obs, 'you', 'ap'))[0]);
-    const gap = this.pace(live).gapSeconds * 1000;
+    const gap = Math.max(this.pace(live).gapSeconds, why === 'why_recover' ? this.cfg.planner.recoverWaitSeconds : 0) * 1000;
     const need = this.cfg.ap.resumeAt - ap;
     const apWait = need > 0 ? need * this.cfg.ap.regenSeconds * 1000 : 0;
     live.session = null;
@@ -1063,7 +1130,7 @@ export class LocalCore implements Core {
     if (r.pendingAct) {
       const p = r.pendingAct;
       if (this.now - p.at < this.tuning.pendingActTtl) {
-        await this.sendAct(live, p, null, 0, this.now);
+        await this.sendAct(live, p, null, 0, this.now, false);
         await this.writeLog(live, { kind: 'system', text: this.t('resumed_act') });
         return;
       }
@@ -1081,9 +1148,11 @@ export class LocalCore implements Core {
       events: session.events,
       memory: live.memory,
       command: r.command && r.command.turnsLeft > 0 ? r.command.text : '',
-      map: null,
+      map: session.map,
     });
-    if (turn.menu.actions.length === 0) return this.endSession(live, 'why_none');
+    // README 10.1: nothing safe to do (low HP, no way to recover now), or nothing at all: the session ends.
+    if (turn.end === 'recover') return this.endSession(live, 'why_recover');
+    if (turn.end !== '' || turn.menu.actions.length === 0) return this.endSession(live, 'why_none');
     live.thinking = true;
     this.emitCharacter(live);
     const schema = turn.menu.schema;
@@ -1121,11 +1190,14 @@ export class LocalCore implements Core {
     const pending: PendingAct = { idemKey: this.ids.opaque('t_', 24), action: d.action, paramsJson: write(d.params), thought: this.redactor.scrub(d.thought), note: d.note, at: this.now };
     r.pendingAct = pending;
     await this.save(live);
-    await this.sendAct(live, pending, res.source, inferMs, turnStart);
+    await this.sendAct(live, pending, res.source, inferMs, turnStart, turn.lost);
   }
 
-  /** POST /act and everything that follows it (README 6.1 step 2, after the decision). */
-  private async sendAct(live: Live, p: PendingAct, source: 'first' | 'retry' | 'fallback' | null, inferMs: number, turnStart: number): Promise<void> {
+  /**
+   * POST /act and everything that follows it (README 6.1 step 2, after the decision; v2: `track`, the stuck reason,
+   * probing after a move, /me again after XP). `lost`: the planner found no way to what the quests need this turn.
+   */
+  private async sendAct(live: Live, p: PendingAct, source: 'first' | 'retry' | 'fallback' | null, inferMs: number, turnStart: number, lost: boolean): Promise<void> {
     const r = live.rec;
     const session = live.session!;
     let params: JV;
@@ -1138,6 +1210,7 @@ export class LocalCore implements Core {
     const body = this.fromGame(await this.client(r.server).act(vaultNames.agentKey(r.id), p.action, params, p.idemKey));
     r.pendingAct = undefined;
     const ok = get(body, 'ok') === true;
+    const prevObs = live.obs;
     const prevYou = get(live.obs, 'you');
     const st = r.stats;
     st.turns++;
@@ -1183,24 +1256,30 @@ export class LocalCore implements Core {
         big = true;
       }
       away.actions++;
-      await this.writeLog(live, { kind: 'action', text: narration, action: p.action, ...(p.thought ? { thought: p.thought } : {}), ...(Object.keys(delta).length ? { delta } : {}), ...(big ? { big: true } : {}) });
+      await this.writeLog(live, { kind: 'action', text: narration, action: p.action, ...(p.thought ? { thought: this.showThought(live, p.thought) } : {}), ...(Object.keys(delta).length ? { delta } : {}), ...(big ? { big: true } : {}) });
       last = { action: p.action, params, ok: true, narration, ...(has(body, 'data') ? { data: get(body, 'data')! } : {}) };
     } else {
       st.refused++;
       const e = get(body, 'error');
       const hint = text(get(e, 'hint'));
       gerr = { code: text(get(e, 'code')), message: text(get(e, 'message')), ...(hint ? { hint } : {}) };
-      await this.writeLog(live, { kind: 'refused', text: [gerr.message, hint].filter(Boolean).join(' '), action: p.action, ...(p.thought ? { thought: p.thought } : {}) });
+      await this.writeLog(live, { kind: 'refused', text: [gerr.message, hint].filter(Boolean).join(' '), action: p.action, ...(p.thought ? { thought: this.showThought(live, p.thought) } : {}) });
       last = { action: p.action, params, ok: false, error: gerr };
     }
     const cur = text(get(body, 'cursor'));
     if (cur) r.cursor = cur;
     const heard = this.brain.heard(get(body, 'messages'));
     for (const m of arr(get(body, 'messages'))) await this.logMessage(live, m);
+    this.brain.track(live.memory, { before: prevObs, after: live.obs, action: p.action, params, ok, chat: heard.chat, self: r.name, lost });
+    this.noteStuck(live);
+    const moved = text(at(prevObs, 'room', 'id')) !== text(at(live.obs, 'room', 'id'));
     const needCompact = this.brain.remember(live.memory, this.brain.recentOf(p.action, params, ok, ok ? narration : '', gerr), p.note, heard.chat);
     if (r.command && r.command.turnsLeft > 0 && --r.command.turnsLeft === 0) r.command = undefined;
     if (needCompact) await this.compact(live);
-    if (ok && this.brain.refreshesMe(p.action)) await this.client(r.server).me(vaultNames.agentKey(r.id)).then((me) => this.takeMe(live, this.fromGame(me)), () => undefined);
+    if (moved) await this.probe(live);
+    // After XP, /me again too: its quest kill counters changed (README 10.1).
+    const gained = ok && xpGain(get(prevObs, 'you'), get(live.obs, 'you')) > 0;
+    if (ok && (this.brain.refreshesMe(p.action) || gained)) await this.client(r.server).me(vaultNames.agentKey(r.id)).then((me) => this.takeMe(live, this.fromGame(me)), () => undefined);
     session.turns++;
     session.last = last;
     session.events = heard.events;
@@ -1208,6 +1287,13 @@ export class LocalCore implements Core {
     st.turnMs += Math.max(0, this.now - turnStart);
     const cooldown = !ok && gerr?.code === 'COOLDOWN';
     this.wait(live, cooldown ? this.cfg.requests.cooldownWaitSeconds * 1000 : this.cfg.requests.turnGapMs, cooldown ? 'cooldown' : undefined);
+  }
+
+  /** README 10.7: `stuck` follows the playkit's reason; `since` is when the current reason first appeared. */
+  private noteStuck(live: Live): void {
+    const reason = STUCK_REASONS.find((x) => x === this.brain.stuckReason(live.memory));
+    if (reason === live.rec.stuck?.reason) return;
+    live.rec.stuck = reason ? { reason, since: this.now } : undefined;
   }
 
   /** README 5.4: merge the notes; on any failure keep the newest. */

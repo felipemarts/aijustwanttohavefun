@@ -53,9 +53,24 @@ describe('scheduler (playkit pacing)', () => {
     await active.core.createCharacter({ ...newChar('Fast'), pace: 'active' });
     await active.clock.advance(70_000);
     expect(acts(active)).toBe(40);
-    // The playkit's limit is 50 requests a minute per key, under the server's 60.
-    const authed = active.game.requests.filter((q) => (q as { auth: string | null }).auth);
-    for (const q of authed) expect(authed.filter((x) => (x as { at: number }).at > (q as { at: number }).at - MIN && (x as { at: number }).at <= (q as { at: number }).at).length).toBeLessThanOrEqual(50);
+    // The playkit's limit is 50 requests a minute per key, under the server's 60: both are token buckets refilled
+    // continuously (apps/server/src/rate-limit.ts), so the client's never asks for a token the server's lacks. With
+    // v2 the core reads /me after every kill too, so the burst is larger than in v1; the server would refuse none.
+    const authed = active.game.requests.filter((q) => (q as { auth: string | null }).auth).map((q) => (q as { at: number }).at);
+    const bucket = (capacity: number) => {
+      let tokens = capacity;
+      let at = authed[0] ?? 0;
+      let refused = 0;
+      for (const t of authed) {
+        tokens = Math.min(capacity, tokens + (t - at) * (capacity / MIN));
+        at = t;
+        if (tokens >= 1) tokens -= 1;
+        else refused++;
+      }
+      return refused;
+    };
+    expect(bucket(60)).toBe(0);
+    expect(bucket(50)).toBe(0);
     await active.core.close();
   });
 
@@ -248,9 +263,16 @@ describe('scheduler (playkit pacing)', () => {
     await rig.core.close();
   });
 
-  it('never sends an action the menu does not offer: a model stuck on steal falls back to quest_list or inventory', async () => {
+  it('never sends an action the menu does not offer: a model stuck on steal falls back to quest_list or inventory, or does nothing', async () => {
     const rig = await makeRig({ answer: () => '{"thought":"hack","action":"steal","params":{"target":"Mallory"},"note":""}' });
     const c = await rig.core.createCharacter(newChar());
+    await rig.clock.advance(30_000);
+    // Playkit v2: with a concrete next step on the menu there is no fallback on it (README 10.2), so the turn takes
+    // no action and the session ends.
+    expect(acts(rig)).toBe(0);
+    expect((await rig.core.log(c.id, { limit: 50 })).some((e) => /Session over \(nothing it could do\)/.test(e.text))).toBe(true);
+    // An owner's command puts the rest of the legal menu on it, the fallbacks among them, for commandTurns turns.
+    await rig.core.command(c.id, 'Look over your quests.');
     await rig.clock.advance(30_000);
     const sent = actReqs(rig).map((r) => (r.body as { action: string }).action);
     expect(sent.length).toBeGreaterThan(0);
@@ -272,6 +294,8 @@ describe('scheduler (playkit pacing)', () => {
     await rig.core.createCharacter(newChar());
     const agent = rig.game.agents.get('Pip')!;
     agent.room = 'hills.trail';
+    // Past the arrival quest: the hunt's next step is the boar right here.
+    agent.talked = true;
     await rig.clock.advance(20_000);
     const sent = actReqs(rig).map((r) => r.body as { action: string; params: { target?: string } });
     expect(sent.length).toBeGreaterThan(0);
