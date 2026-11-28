@@ -1,0 +1,87 @@
+name: Clients
+
+# The player clients (clients/): the Go desktop program, the TypeScript core and the Expo interface. A separate
+# workflow from CI, so a client change never gates the server's deploy.
+on:
+  push:
+    branches: [main]
+    paths: ['clients/**', '.github/workflows/clients.yml']
+  pull_request:
+    paths: ['clients/**', '.github/workflows/clients.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: clients-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: clients/desktop
+    env:
+      # The runner's Go fetches the toolchain go.mod names (checked against the Go checksum database).
+      GOTOOLCHAIN: auto
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: go version
+      - name: gofmt
+        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
+      - run: go vet ./...
+      # Includes TestKitInSync: the playkit copy embedded in the program matches clients/playkit.
+      - run: go test ./...
+      - name: Build for every release target
+        run: |
+          for t in windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
+            GOOS=${t%/*} GOARCH=${t#*/} CGO_ENABLED=0 go build -o /dev/null ./cmd/ajwf-player
+          done
+
+  core-ts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: clients/core-ts
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: clients/core-ts/package-lock.json
+      - run: npm ci
+      - run: npm run check
+
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: clients/mobile
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            clients/mobile/package-lock.json
+            clients/core-ts/package-lock.json
+      # The interface imports the core from ../core-ts. No install scripts: they only fetch native libraries
+      # (llama.rn) that the web build and the tests do not use.
+      - run: npm ci --ignore-scripts
+        working-directory: clients/core-ts
+      - run: npm ci --ignore-scripts
+      - run: npm run check
+      - name: Web export
+        run: CI=1 npx expo export --platform web --output-dir dist
