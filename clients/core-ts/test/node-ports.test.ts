@@ -33,7 +33,8 @@ describe('Node ports', () => {
     await v.delete('b');
     expect(await v.get('b')).toBeNull();
     expect(await v.get('__proto__')).toBeNull();
-    expect((await stat(join(d, 'vault.json'))).mode & 0o777).toBe(0o600);
+    // Windows has no Unix mode bits (Node reports 0o666 whatever was asked), as the Go core's store test notes too.
+    if (process.platform !== 'win32') expect((await stat(join(d, 'vault.json'))).mode & 0o777).toBe(0o600);
   });
 
   it('NodeModelFiles resumes with a Range request and checks the SHA-256', async () => {
