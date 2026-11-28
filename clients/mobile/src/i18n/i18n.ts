@@ -30,43 +30,7 @@ export const RESOURCES: Record<string, Dict> = {
  * English text) or changed in English (the old translation is still there and is outdated). Empty it when the
  * translations arrive. The completeness test fails if a language misses a key that is not listed here.
  */
-const PENDING_KEYS = [
-  // added
-  'error.core_unreachable',
-  'error.not_on_device',
-  'card.syncing',
-  'card.latestA11y',
-  'stuck.label',
-  'stuck.refusals',
-  'stuck.no_progress',
-  'stuck.lost',
-  'stuck.nudge',
-  'stuck.nudgeHint',
-  'nudge.quest',
-  'nudge.turnIn',
-  'nudge.noProgress',
-  'nudge.lost',
-  'nudge.generic',
-  'talk.modeLabel',
-  'talk.modeChat',
-  'talk.modeCommand',
-  'talk.commandPlaceholder',
-  'talk.commandHint',
-  'status.thinkingFor',
-  'slow.title',
-  'slow.action',
-  'new.languageHint',
-  'time.justNow',
-  'settings.keepAwakeHint',
-  'engine.verifying',
-  // changed in English
-  'error.network',
-  'error.not_available',
-  'home.noSession.body',
-  'settings.keepAwake',
-  'new.personaHint',
-  'guide.personaHint',
-];
+const PENDING_KEYS: string[] = [];
 export const PENDING_TRANSLATION: Record<string, string[]> = Object.fromEntries(['es', 'fr', 'ja', 'zh-CN'].map((l) => [l, PENDING_KEYS]));
 
 /** The game's six languages, by endonym. */
