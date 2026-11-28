@@ -76,7 +76,10 @@ export type LocalCoreOptions = {
   tuning?: Partial<Tuning>;
   /** Called with every prompt after scrubbing, before it reaches the engine (tests, debugging). */
   onPrompt?: (messages: LlmMessage[]) => void;
-  /** Longest wait for one completion from an external AI server (default 180 s). */
+  /**
+   * Longest wait for one completion, from any engine. Default (playkit README 10.7): `engine.timeoutBaseSeconds` plus
+   * the request's token budget at `engine.floorTokensPerSecond`.
+   */
   engineTimeoutMs?: number;
 };
 
@@ -140,6 +143,7 @@ export class LocalCore implements Core {
   private readonly platform: 'desktop' | 'mobile';
   private readonly version: string;
   private readonly onPrompt?: (messages: LlmMessage[]) => void;
+  private readonly engineTimeoutMs?: number;
   private readonly defaults: Partial<Settings>;
 
   private settingsV: Settings = { serverUrl: 'http://localhost:8710', language: 'en', keepAwake: true };
@@ -164,6 +168,7 @@ export class LocalCore implements Core {
     this.platform = o.platform ?? 'mobile';
     this.version = o.version ?? CORE_VERSION;
     this.onPrompt = o.onPrompt;
+    if (o.engineTimeoutMs) this.engineTimeoutMs = o.engineTimeoutMs;
     this.defaults = o.defaults ?? {};
     this.engines = new EngineManager({
       repo: this.repo,
@@ -896,7 +901,10 @@ export class LocalCore implements Core {
 
   // ── The model ───────────────────────────────────────────────────────────────────────────────────────────────
 
-  /** One inference under the device-wide lock, with the playkit's sampling. */
+  /**
+   * One inference under the device-wide lock, with the playkit's sampling, bounded by the playkit's engine timeout
+   * (README 10.7: `engine.timeoutBaseSeconds` + `maxTokens / engine.floorTokensPerSecond`).
+   */
   private async infer(messages: Message[], schema: JV | undefined, maxTokens: number, priority: number, signal?: AbortSignal, onToken?: (t: string) => void): Promise<Completion> {
     const engine = this.engines.engine;
     if (!engine) throw new EngineError('not_installed', 'The AI engine is not ready.');
@@ -904,9 +912,11 @@ export class LocalCore implements Core {
     const safe = messages.map((m) => ({ role: m.role, content: this.redactor.scrub(m.content) }));
     this.onPrompt?.(safe);
     const s = this.cfg.sampling;
+    const e = this.cfg.engine;
+    const timeoutMs = this.engineTimeoutMs ?? Math.round((e.timeoutBaseSeconds + (e.floorTokensPerSecond > 0 ? maxTokens / e.floorTokensPerSecond : 0)) * 1000);
     const r = await this.lock.run(
       priority,
-      () => engine.complete(safe, { ...(schema !== undefined ? { schema } : {}), maxTokens, temperature: s.temperature, topK: s.topK, repeatPenalty: s.repeatPenalty, ...(signal ? { signal } : {}), ...(onToken ? { onToken } : {}) }),
+      () => engine.complete(safe, { ...(schema !== undefined ? { schema } : {}), maxTokens, temperature: s.temperature, topK: s.topK, repeatPenalty: s.repeatPenalty, timeoutMs, ...(signal ? { signal } : {}), ...(onToken ? { onToken } : {}) }),
       signal,
     );
     this.engines.noteSpeed(r.tokens, r.ms);
@@ -1010,7 +1020,8 @@ export class LocalCore implements Core {
     if (e instanceof EngineError) {
       this.engines.noteFailure(e);
       const first = live.rec.waitReason !== 'engine';
-      this.wait(live, this.tuning.engineRetry, 'engine', this.t('blocked_engine'));
+      // A request that failed or timed out: back off `engine.backoffSeconds` (playkit README 10.7).
+      this.wait(live, this.cfg.engine.backoffSeconds * 1000, 'engine', this.t('blocked_engine'));
       if (first) await this.writeLog(live, { kind: 'system', text: this.t('engine_problem', { reason: e.message }) }).catch(() => undefined);
       return;
     }

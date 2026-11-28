@@ -1,4 +1,5 @@
 import type { Clock, ModelFiles, ModelRuntime } from '../ports.ts';
+import { deadline } from '../util/async.ts';
 import { isAbort } from '../util/errors.ts';
 import { toPlain, write } from '../playkit/jv.ts';
 import type { BuiltinModel } from './model.ts';
@@ -59,6 +60,8 @@ export class BuiltinEngine implements Engine {
   async complete(messages: LlmMessage[], opts: CompleteOptions = {}): Promise<Completion> {
     await this.ensureLoaded();
     const started = this.clock.now();
+    const d = opts.timeoutMs ? deadline(this.clock, opts.timeoutMs, opts.signal) : null;
+    const signal = d ? d.signal : opts.signal;
     try {
       const r = await this.runtime.complete({
         messages,
@@ -69,12 +72,16 @@ export class BuiltinEngine implements Engine {
         repeatPenalty: opts.repeatPenalty ?? 1.1,
         thinking: false,
         ...(opts.onToken ? { onToken: opts.onToken } : {}),
-        ...(opts.signal ? { signal: opts.signal } : {}),
+        ...(signal ? { signal } : {}),
       });
       return { text: r.text, tokens: r.tokens, ms: Math.max(1, this.clock.now() - started), mode: opts.schema !== undefined ? 'schema' : 'none' };
     } catch (e) {
-      if (isAbort(e) || opts.signal?.aborted) throw new EngineError('aborted', 'Cancelled.');
+      if (opts.signal?.aborted) throw new EngineError('aborted', 'Cancelled.');
+      if (d?.timedOut()) throw new EngineError('timeout', 'The built-in model took too long to answer.');
+      if (isAbort(e)) throw new EngineError('aborted', 'Cancelled.');
       throw new EngineError('refused', 'The built-in model failed to answer.');
+    } finally {
+      d?.done();
     }
   }
 

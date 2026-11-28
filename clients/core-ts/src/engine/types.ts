@@ -9,6 +9,8 @@ export type CompleteOptions = {
   /** Streams the answer token by token. */
   onToken?: (token: string) => void;
   signal?: AbortSignal;
+  /** Longest wait for this completion (playkit `engine`, README 10.7); an HTTP engine uses it instead of its default. */
+  timeoutMs?: number;
   maxTokens?: number;
   temperature?: number;
   topK?: number;

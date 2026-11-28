@@ -70,7 +70,7 @@ export class OllamaEngine implements Engine {
       }
       if (j.done === true && typeof j.eval_count === 'number') evalCount = j.eval_count;
     };
-    const answer = await request(this.deps, `${this.base}/api/chat`, { method: 'POST', body: body(parts), signal: opts.signal, stream }, async ({ res }) => readLines(res, onLine));
+    const answer = await request(this.deps, `${this.base}/api/chat`, { method: 'POST', body: body(parts), signal: opts.signal, stream, ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}) }, async ({ res }) => readLines(res, onLine));
     if (answer.status >= 400) throw httpFailure(answer, 'Ollama');
     if (!stream) onLine(answer.text ?? '');
     if (streamError !== undefined) throw new EngineError('refused', 'Ollama stopped with an error.');

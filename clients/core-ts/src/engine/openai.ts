@@ -102,7 +102,7 @@ export class OpenAiEngine implements Engine {
     let text = '';
     let tokens = 0;
     let usage: number | undefined;
-    const answer: HttpAnswer = await request(this.deps, `${this.base}/v1/chat/completions`, { method: 'POST', body: body(parts), signal: opts.signal, stream }, async ({ res }) => {
+    const answer: HttpAnswer = await request(this.deps, `${this.base}/v1/chat/completions`, { method: 'POST', body: body(parts), signal: opts.signal, stream, ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}) }, async ({ res }) => {
       // A server that ignores `stream` answers one JSON object: take it whole, as one token.
       if ((res.headers.get('content-type') ?? '').includes('application/json')) {
         const j = parseJson(await res.text()) as { choices?: { message?: { content?: unknown } }[]; usage?: { completion_tokens?: unknown } } | undefined;

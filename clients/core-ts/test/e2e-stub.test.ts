@@ -42,6 +42,8 @@ describe('end to end with the model stub over HTTP', () => {
     cfg.requests.turnGapMs = 20;
     // A session that ends early (v2: no valid answer and no fallback on the menu) resumes soon.
     cfg.pace.active.gapSeconds = 1;
+    // After the engine timeout, try again at once (playkit `engine.backoffSeconds`).
+    cfg.engine.backoffSeconds = 0;
     const core = await LocalCore.create({
       ports: { vault: new MemoryKeyVault(), storage: new MemoryStorage(), files: new MemoryModelFiles(), runtime: new FakeRuntime(), clock: systemClock, fetch, random: nodeRandom },
       brain: new Playkit(new Kit(cfg)),
