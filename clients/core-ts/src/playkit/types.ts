@@ -19,8 +19,24 @@ export type Recent = { action: string; params: JV; ok: boolean; text: string };
 
 export type QuestTold = { quest: string; text: string };
 
-/** What the character has seen of the map (README 5.3). */
-export type World = { rooms: Map<string, [string, string][]>; npcs: Map<string, string>; monsters: Map<string, string> };
+/**
+ * What the character has seen of the map (README 5.3): each room's exits in the order listed, where each NPC and
+ * monster kind was last seen, and (v2) the highest monster level seen or probed in each room.
+ */
+export type World = { rooms: Map<string, [string, string][]>; npcs: Map<string, string>; monsters: Map<string, string>; danger: Map<string, number> };
+
+/** GET /api/public/world as the planner reads it (README 10.1): rooms in the order received, exits in order. */
+export type WorldMap = { order: string[]; rooms: Map<string, MapRoom> };
+export type MapRoom = { zone: string; flags: string[]; exits: [string, string][] };
+
+/** Where and why the character fell. */
+export type Death = { room: string; level: number; cause: string };
+
+/** A line another agent addressed to the character, waiting for a reply. */
+export type Addressed = { from: string; kind: string; text: string; age: number };
+
+/** The character's talk: utterances since another agent last spoke, turns since it last spoke. */
+export type Speech = { unanswered: number; quiet: number };
 
 export type Memory = {
   notes: string[];
@@ -31,6 +47,16 @@ export type Memory = {
   world: World;
   /** What the game said when each quest was accepted, newest last. */
   told: QuestTold[];
+  /** v2: recent rooms (newest last), deaths, the last utterances, talk counters, who addressed the character. */
+  visits: string[];
+  deaths: Death[];
+  said: string[];
+  speech: Speech;
+  addressed: Addressed | null;
+  /** v2 stuck counters (README 10.7): outcomes of the newest turns, turns without progress, turns the planner was lost. */
+  outcomes: boolean[];
+  noProgress: number;
+  lost: number;
 };
 
 export type TurnInput = {
@@ -43,11 +69,20 @@ export type TurnInput = {
   memory: Memory;
   /** The owner's current wish for the next turns, or "". */
   command: string;
+  /** v2: GET /api/public/world of the character's server, or null (routes then use only the rooms seen). */
+  map: WorldMap | null;
 };
 
 export type Message = { role: 'system' | 'user' | 'assistant'; content: string };
 
-export type Turn = { messages: Message[]; menu: Menu };
+/**
+ * A built turn: the messages and the menu with its decision schema; v2 adds the planner's mode, `end` (when set the
+ * session ends instead: "recover" or "none") and `lost` (no way to what the quests need).
+ */
+export type Turn = { messages: Message[]; menu: Menu; mode: string; end: string; lost: boolean };
+
+/** What happened in a turn, for `track` (README 10.4): the merged observations before and after the action. */
+export type Update = { before: JV; after: JV; action: string; params: JV; ok: boolean; chat: ChatLine[]; self: string; lost: boolean };
 
 export type Decision = { thought: string; action: string; params: JV; note: string };
 
@@ -64,9 +99,9 @@ export type ChatInput = {
 };
 
 export function emptyWorld(): World {
-  return { rooms: new Map(), npcs: new Map(), monsters: new Map() };
+  return { rooms: new Map(), npcs: new Map(), monsters: new Map(), danger: new Map() };
 }
 
 export function emptyMemory(): Memory {
-  return { notes: [], recent: [], chat: [], noteWait: 0, world: emptyWorld(), told: [] };
+  return { notes: [], recent: [], chat: [], noteWait: 0, world: emptyWorld(), told: [], visits: [], deaths: [], said: [], speech: { unanswered: 0, quiet: 0 }, addressed: null, outcomes: [], noProgress: 0, lost: 0 };
 }

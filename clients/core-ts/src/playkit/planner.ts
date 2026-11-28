@@ -1,0 +1,677 @@
+/**
+ * Playkit v2, the planner (README 10; Go: `internal/playkit/planner.go`): code decides survival, navigation and what
+ * is on the menu; the model chooses among a short menu and supplies personality and speech. Also the memory upkeep
+ * after a turn (`track`), the stuck reason, and the speech refusals.
+ */
+import { arr, clone, formatNumber, get, has, isObj, isTrue, members, num, obj, quote, text, write, type JObj, type JV } from './jv.ts';
+import type { Kit } from './kit.ts';
+import { str } from './read.ts';
+import { findOne, signature, source, type Menu, type MenuAction } from './schema.ts';
+import { joinList, lower, plain, quoted, trimSpace, words } from './text.ts';
+import type { Decision, Memory, TurnInput, Update, World, WorldMap } from './types.ts';
+
+const roomOf = (obsv: JV): JV | undefined => get(obsv, 'room');
+
+/** Exit pairs of a room object, in the order listed. */
+const exitPairs = (room: JV | undefined): [string, string][] => members(get(room, 'exits')).map(([k, v]) => [k, text(v)]);
+
+function inRoom(obsv: JV, list: string, id: string): boolean {
+  return arr(get(roomOf(obsv), list)).some((x) => str(x, 'id') === id);
+}
+
+// ── The map: graph, safety, routes (README 10.5) ───────────────────────────────────────────────────────────────────
+
+type Step = { room: string; dirs: string[] };
+
+class Nav {
+  readonly here: string;
+  readonly lvl: number;
+  readonly order: string[];
+  readonly map: WorldMap | null;
+  private readonly kit: Kit;
+  private readonly obs: JV;
+  private readonly w: World;
+  private readonly mem: Memory;
+
+  constructor(kit: Kit, obsv: JV, mem: Memory, map: WorldMap | null) {
+    this.kit = kit;
+    this.obs = obsv;
+    this.mem = mem;
+    this.w = mem.world;
+    this.map = map;
+    this.lvl = Math.trunc(num(get(get(obsv, 'you'), 'lvl')));
+    this.here = str(roomOf(obsv), 'id');
+    this.order = map ? map.order : [];
+  }
+
+  /** The current observation's exits for the current room, else what the character saw there, else the public map. */
+  exits(room: string): [string, string][] {
+    if (room === this.here) return exitPairs(roomOf(this.obs));
+    const seen = this.w.rooms.get(room);
+    if (seen) return seen;
+    return this.map?.rooms.get(room)?.exits ?? [];
+  }
+
+  /** Known monsters more than monsterLevelGap above the character, or a death there at its current level or above. */
+  unsafe(room: string): boolean {
+    const d = this.w.danger.get(room);
+    if (d !== undefined && d > this.lvl + this.kit.lim('monsterLevelGap')) return true;
+    return this.mem.deaths.some((x) => x.room === room && x.level >= this.lvl);
+  }
+
+  visits(room: string): number {
+    return this.mem.visits.filter((v) => v === room).length;
+  }
+
+  /**
+   * The shortest way from here to `to` through rooms that are not unsafe (the destination included), breadth-first,
+   * exits in their listed order; with avoidBusy, rooms visited visitMax times in the window are not entered either.
+   * null when there is none or when already there.
+   */
+  route(to: string, avoidBusy = false): string[] | null {
+    if (to === this.here || to === '' || this.unsafe(to)) return null;
+    const seen = new Set([this.here]);
+    const queue: Step[] = [{ room: this.here, dirs: [] }];
+    while (queue.length) {
+      const cur = queue.shift()!;
+      for (const [dir, room] of this.exits(cur.room)) {
+        if (seen.has(room) || this.unsafe(room) || (avoidBusy && room !== to && this.visits(room) >= this.kit.config.planner.visitMax)) continue;
+        const dirs = [...cur.dirs, dir];
+        if (room === to) return dirs;
+        seen.add(room);
+        queue.push({ room, dirs });
+      }
+    }
+    return null;
+  }
+
+  /** The way to the nearest room never visited (not in world.rooms), avoiding unsafe and busy rooms. */
+  frontier(): { dirs: string[]; room: string } | null {
+    const seen = new Set([this.here]);
+    const queue: Step[] = [{ room: this.here, dirs: [] }];
+    while (queue.length) {
+      const cur = queue.shift()!;
+      for (const [dir, room] of this.exits(cur.room)) {
+        if (seen.has(room) || this.unsafe(room) || this.visits(room) >= this.kit.config.planner.visitMax) continue;
+        const dirs = [...cur.dirs, dir];
+        if (!this.w.rooms.has(room)) return { dirs, room };
+        seen.add(room);
+        queue.push({ room, dirs });
+      }
+    }
+    return null;
+  }
+
+  /**
+   * The room a text names: among the map's rooms (map order), those whose id words all appear in the text; the one
+   * with the most words wins, the first on a tie (the current room included). "" when none.
+   */
+  placeIn(t: string): string {
+    const have = new Set(words(t));
+    let best = '';
+    let score = 0;
+    for (const id of this.order) {
+      const parts = words(id);
+      if (parts.length > 0 && parts.every((p) => have.has(p)) && parts.length > score) {
+        best = id;
+        score = parts.length;
+      }
+    }
+    return best;
+  }
+}
+
+/** `way(dirs)`: "" for one step, else ` (way: <list>)`. */
+function way(dirs: string[]): string {
+  return dirs.length <= 1 ? '' : ` (way: ${joinList(dirs)})`;
+}
+
+/** HP as a fraction of the maximum; 1 when unknown. */
+function hpFrac(obsv: JV): number {
+  const hp = arr(get(get(obsv, 'you'), 'hp'));
+  if (hp.length !== 2 || num(hp[1]) <= 0) return 1;
+  return num(hp[0]) / num(hp[1]);
+}
+
+// ── The plan (README 10.2) ─────────────────────────────────────────────────────────────────────────────────────────
+
+/** The planner's result: the mode, the curated menu, the next-step text, and `end` (a reason to end the session). */
+export type Plan = { mode: string; menu: MenuAction[]; next: string; end: string; lost: boolean };
+
+/** Params to fix: each listed param gets an enum of these values. */
+type FixSet = [string, string[]][];
+
+/** A concrete option (or none) and its next-step text. */
+type Next = { option: MenuAction | null; text: string };
+
+class Planner {
+  readonly opts: MenuAction[] = [];
+  limit: number;
+  lost = false;
+  /** next() found no quest step. */
+  idle = false;
+  readonly nav: Nav;
+  private readonly kit: Kit;
+  private readonly base: Menu;
+  private readonly obs: JV;
+  private readonly me: JV;
+  private readonly input: TurnInput;
+
+  constructor(kit: Kit, base: Menu, input: TurnInput) {
+    this.kit = kit;
+    this.base = base;
+    this.input = input;
+    this.obs = input.observation;
+    this.me = input.me;
+    this.nav = new Nav(kit, input.observation, input.memory, input.map);
+    this.limit = kit.config.planner.menuSize;
+  }
+
+  /**
+   * An option from a base action: each param in `set` gets an enum of the given values, intersected with the base
+   * enum when there is one (the planner never widens the menu). null when the action is not on the base menu, a param
+   * is missing, or an intersection is empty.
+   */
+  fix(action: string, set: FixSet, label: string): MenuAction | null {
+    const base = findOne(this.base, action);
+    if (!base) return null;
+    let params = clone(base.params);
+    if (has(params, 'anyOf')) {
+      // cast with PvP off: the form whose skill enum holds the first wanted skill.
+      let chosen: JV | undefined;
+      for (const form of arr(get(params, 'anyOf'))) {
+        const en = arr(get(get(get(form, 'properties'), 'skill'), 'enum'));
+        for (const [name, vals] of set) {
+          if (name !== 'skill') continue;
+          for (const v of vals) for (const e of en) if (text(e) === v && chosen === undefined) chosen = form;
+        }
+      }
+      if (chosen === undefined) return null;
+      params = clone(chosen);
+    }
+    const props = get(params, 'properties');
+    for (const [name, wanted] of set) {
+      if (!has(props, name)) return null;
+      let vals = wanted;
+      const node = get(props, name);
+      if (has(node, 'enum')) {
+        const en = arr(get(node, 'enum'));
+        const kept: string[] = [];
+        for (const v of vals) for (const e of en) if (text(e) === v && !kept.includes(v)) kept.push(v);
+        vals = kept;
+      }
+      if (vals.length === 0) return null;
+      (props as JObj).set(name, obj(['type', 'string'], ['enum', [...vals]]));
+    }
+    // As the Go core writes it back (an absent `properties` becomes null; no schema action lacks one).
+    if (isObj(params)) params.set('properties', props ?? null);
+    return { name: action, ap: base.ap, params, signatures: [signature(action, params)], label };
+  }
+
+  /** Adds an option unless the menu is full or the same action with the same params is already there. */
+  add(o: MenuAction | null | undefined): boolean {
+    if (!o || this.opts.length >= this.limit) return false;
+    const w = write(o.params);
+    if (this.opts.some((x) => x.name === o.name && write(x.params) === w)) return false;
+    this.opts.push(o);
+    return true;
+  }
+
+  has(action: string): boolean {
+    return this.opts.some((o) => o.name === action);
+  }
+
+  /** The inventory ids (qty > 0) among `want`, in `want` order. */
+  bag(want: string[]): string[] {
+    const inv = get(this.me, 'inventory');
+    return want.filter((w) => has(inv, w) && num(get(inv, w)) > 0);
+  }
+
+  /** Skills known, unlocked and affordable, of one kind; with `only`, among those ids. */
+  skills(supportive: boolean, only: string[] | null): string[] {
+    const mp = get(get(this.obs, 'you'), 'mp');
+    const out: string[] = [];
+    for (const s of arr(get(this.me, 'skills'))) {
+      if (isTrue(get(s, 'locked'))) continue;
+      if (Array.isArray(mp) && mp.length === 2 && num(get(s, 'mp')) > num(mp[0])) continue;
+      const id = str(s, 'id');
+      const sup = this.kit.config.supportiveSkillTargets.includes(str(s, 'target'));
+      if (sup !== supportive || (only !== null && !only.includes(id))) continue;
+      out.push(id);
+    }
+    return out;
+  }
+
+  moveTo(dirs: string[] | null, label: string): MenuAction | null {
+    if (!dirs || dirs.length === 0) return null;
+    return this.fix('move', [['dir', [dirs[0]!]]], label);
+  }
+
+  /** An option and text to go to a room by the safest shortest way. */
+  goTowards(room: string, why: string): Next {
+    const dirs = this.nav.route(room);
+    if (!dirs) return { option: null, text: '' };
+    return { option: this.moveTo(dirs, 'next step'), text: `go to ${room}${way(dirs)}${why}` };
+  }
+
+  /** The step the quests need (README 10.5 `next`), as one concrete option (params fixed) and its text. */
+  next(): Next {
+    const obs = this.obs;
+    const me = this.me;
+    const n = this.nav;
+    const fallback = this.kit.config.planner.fallback;
+    const told = (id: string) => this.input.memory.told.find((t) => t.quest === id)?.text ?? '';
+    const explore = (why: string): Next => {
+      const f = n.frontier();
+      if (!f) {
+        this.lost = true;
+        return { option: null, text: `${why}; nowhere new to explore nearby` };
+      }
+      return { option: this.moveTo(f.dirs, 'next step'), text: `${why}: explore toward ${f.room}${way(f.dirs)}` };
+    };
+    const q = get(obs, 'quest');
+    if (isObj(q)) {
+      const room = str(q, 'room');
+      const id = str(q, 'id');
+      const giver = str(q, 'giver');
+      switch (str(q, 'state')) {
+        case 'offer':
+          if (room === n.here) return { option: this.fix('quest_accept', [['quest', [id]]], `next step: accept ${id} from ${giver}`), text: `quest_accept ${id} (${giver} is here).` };
+          return this.goTowards(room, `, then talk to ${giver} and quest_accept ${id}.`);
+        case 'ready':
+          if (room === n.here) return { option: this.fix('quest_turn_in', [['quest', [id]]], `next step: hand in ${id} to ${giver}`), text: `quest_turn_in ${id} (${giver} is here).` };
+          return this.goTowards(room, `, then quest_turn_in ${id} to ${giver}.`);
+      }
+    }
+    if (!isObj(me)) return { option: null, text: '' };
+    const qs = arr(get(me, 'quests'));
+    for (const qq of qs) {
+      if (!isTrue(get(qq, 'ready'))) continue;
+      const id = str(qq, 'id');
+      const giver = str(qq, 'giver');
+      if (inRoom(obs, 'npcs', giver)) return { option: this.fix('quest_turn_in', [['quest', [id]]], `next step: hand in ${id} to ${giver}`), text: `quest_turn_in ${id} (${giver} is here).` };
+      const r = this.input.memory.world.npcs.get(giver);
+      if (r !== undefined) return this.goTowards(r, `, then quest_turn_in ${id} to ${giver}.`);
+      return { option: null, text: `quest_turn_in ${id} to ${giver}.` };
+    }
+    for (const qq of qs) {
+      const id = str(qq, 'id');
+      for (const s of arr(get(qq, 'steps'))) {
+        const have = num(get(s, 'have'));
+        const need = num(get(s, 'need'));
+        if (have >= need) continue;
+        const doo = str(s, 'do');
+        const target = str(s, 'target');
+        const tag = ` (quest ${id}, ${formatNumber(have)}/${formatNumber(need)}).`;
+        const elsewhere = (known: string, then: string): Next => {
+          if (known === '') known = n.placeIn(told(id));
+          if (known !== '' && known !== n.here) {
+            const g = this.goTowards(known, `, then ${then}${tag}`);
+            if (g.option) return g;
+          }
+          if (known === n.here && doo !== 'talk') {
+            // The quest's place is here: stay. Fight what is here (drops, XP) or wait for it to come back.
+            const fair = source(this.kit, 'fair_monsters', obs, me) ?? [];
+            if (fair.length > 0) {
+              const o = this.fix('attack', [['target', fair]], `next step: fight here (for ${target})`);
+              if (o) return { option: o, text: `you are where the quest sends you: fight here for ${target}${tag}` };
+            }
+            return { option: this.fix(fallback, [], `next step: wait here for ${target} to come back`), text: `you are where the quest sends you: wait here, ${target} comes back soon${tag}` };
+          }
+          return explore(`find ${target} for quest ${id}`);
+        };
+        switch (doo) {
+          case 'visit': {
+            if (target === n.here) continue;
+            const g = this.goTowards(target, tag);
+            if (g.option) return g;
+            this.lost = true;
+            return { option: null, text: `go to ${target}${tag}` };
+          }
+          case 'talk':
+            if (inRoom(obs, 'npcs', target)) return { option: this.fix('talk', [['npc', [target]]], `next step: talk to ${target}`), text: `talk to ${target}${tag}` };
+            return elsewhere(this.input.memory.world.npcs.get(target) ?? '', `talk to ${target}`);
+          case 'kill':
+            if (inRoom(obs, 'monsters', target)) {
+              const o = this.fix('attack', [['target', [target]]], `next step: fight ${target}`);
+              if (o) return { option: o, text: `attack ${target}${tag}` };
+              return { option: null, text: `${target} is too strong for you here; grow stronger first.` };
+            }
+            return elsewhere(this.input.memory.world.monsters.get(target) ?? '', `attack ${target}`);
+          case 'gather':
+          case 'collect': {
+            if (has(get(roomOf(obs), 'resources'), target)) {
+              const o = this.fix('gather', [['resource', [target]]], `next step: gather ${target}`);
+              if (o) return { option: o, text: `gather ${target}${tag}` };
+            }
+            if (has(get(roomOf(obs), 'items'), target)) {
+              const o = this.fix('take', [['item', [target]]], `next step: take ${target}`);
+              if (o) return { option: o, text: `take ${target}${tag}` };
+            }
+            return elsewhere('', `gather ${target}`);
+          }
+          case 'equip':
+            return { option: this.fix('equip', [['item', [target]]], `next step: equip ${target}`), text: `equip ${target}${tag}` };
+          case 'shop_buy': {
+            const shops = source(this.kit, 'shops', obs, me) ?? [];
+            if (shops.length > 0) {
+              return {
+                option: this.fix(
+                  'shop_buy',
+                  [
+                    ['npc', shops],
+                    ['item', [target]],
+                  ],
+                  `next step: buy ${target}`,
+                ),
+                text: `shop_buy ${target}${tag}`,
+              };
+            }
+            break;
+          }
+        }
+        const hints = this.kit.config.stepHints;
+        const tpl = Object.prototype.hasOwnProperty.call(hints, doo) ? hints[doo]! : `${doo} {target}`;
+        return { option: null, text: trimSpace(tpl.replace(/\{target\}|\{need\}/g, (m) => (m === '{target}' ? target : formatNumber(need)))) + tag };
+      }
+    }
+    this.idle = true;
+    return explore('no quest step to do here');
+  }
+
+  /** Someone else is here, the character is claimed, and it has not been talking to no answer (README 10.3). */
+  speechAllowed(): boolean {
+    if (arr(get(roomOf(this.obs), 'agents')).length === 0) return false;
+    if (get(get(this.me, 'agent'), 'claimed') === false) return false;
+    const sp = this.input.memory.speech;
+    const c = this.kit.config.speech;
+    return sp.unanswered < c.maxUnanswered || sp.quiet >= c.quietTurns;
+  }
+
+  /**
+   * Ends every speech label: the crude voice with a tone example that rotates with the number of lines said; for a
+   * polite persona, "as your persona speaks". Copying an example is refused (`tooSimilar`).
+   */
+  voice(): string {
+    const c = this.input.character;
+    if (this.kit.polite(c.persona)) return 'as your persona speaks';
+    const ex = this.kit.voiceExamples(c.language);
+    if (ex.length === 0) return 'swearing like a tavern regular';
+    return `swearing like a tavern regular (tone, do not copy: ${quote(ex[this.input.memory.said.length % ex.length]!)})`;
+  }
+
+  /** The option answering the agent who addressed the character, with their line under it (inside <chat>). */
+  reply(): MenuAction | null {
+    const a = this.input.memory.addressed;
+    if (!a) return null;
+    const nl = this.kit.lim('nameText');
+    const line = `${plain(a.from, nl)} (${plain(a.kind, 20)}): ${quoted(a.text, this.kit.lim('chatText'))}`;
+    const label = `reply to ${plain(a.from, nl)} in ${this.kit.languageName(this.input.character.language)}, ${this.voice()}; they said:`;
+    const o = a.kind === 'whisper' ? this.fix('whisper', [['to', [a.from]]], label) : labelled(findOne(this.base, 'say'), label);
+    return o ? { ...o, chat: line } : null;
+  }
+
+  /** The names of the agents here, for speech labels. */
+  names(): string {
+    return joinList(arr(get(roomOf(this.obs), 'agents')).map((a) => plain(str(a, 'name'), this.kit.lim('nameText'))));
+  }
+
+  /** The monster fought is listed in the room more than monsterLevelGap levels above the character. */
+  outclassed(fight: string): boolean {
+    const lvl = num(get(get(this.obs, 'you'), 'lvl'));
+    for (const m of arr(get(roomOf(this.obs), 'monsters'))) {
+      if (str(m, 'id') === fight) return num(get(m, 'lvl')) > lvl + this.kit.lim('monsterLevelGap');
+    }
+    return false;
+  }
+
+  /** The nearest room (by route) whose public flags include restFlag. */
+  restRoom(): string {
+    const map = this.nav.map;
+    if (!map) return '';
+    let best = '';
+    let bestLen = -1;
+    for (const id of map.order) {
+      if (!(map.rooms.get(id)?.flags ?? []).includes(this.kit.config.planner.restFlag)) continue;
+      if (id === this.nav.here) return id;
+      const d = this.nav.route(id);
+      if (d && (bestLen < 0 || d.length < bestLen)) {
+        best = id;
+        bestLen = d.length;
+      }
+    }
+    return best;
+  }
+}
+
+/** A copy of a menu entry with a new label, or null. */
+function labelled(a: MenuAction | undefined, label: string): MenuAction | null {
+  return a ? { ...a, label } : null;
+}
+
+/** README 10.2: from the legal menu (v1 rules) to the curated one. */
+export function buildPlan(kit: Kit, base: Menu, input: TurnInput): Plan {
+  const pl = kit.config.planner;
+  const obs = input.observation;
+  const me = input.me;
+  const p = new Planner(kit, base, input);
+  const you = get(obs, 'you');
+  const frac = hpFrac(obs);
+  const fight = str(you, 'in_combat');
+  const self = [input.character.name];
+  const heal = p.bag(pl.healingItems);
+  const plan = (mode: string, next: string, end = ''): Plan => ({ mode, menu: p.opts, next, end, lost: false });
+  if (has(you, 'fallen')) {
+    p.add(p.fix('release', [], 'wake at the temple'));
+    return plan('fallen', '');
+  }
+  if (fight !== '' && (frac < pl.fleeBelow || p.outclassed(fight))) {
+    p.add(p.fix('use', [['item', heal]], 'heal now, HP is low'));
+    const hs = p.skills(true, pl.healSkills);
+    if (hs.length > 0) {
+      p.add(
+        p.fix(
+          'cast',
+          [
+            ['skill', hs],
+            ['target', self],
+          ],
+          'heal yourself',
+        ),
+      );
+    }
+    p.add(p.fix('flee', [], 'escape this fight'));
+    return plan('survive', frac >= pl.fleeBelow ? `${fight} is far too strong for you: flee.` : 'your HP is low: heal or flee.');
+  }
+  if (fight !== '') {
+    p.add(p.fix('attack', [['target', [fight]]], `keep fighting ${fight}`));
+    const off = p.skills(false, null);
+    if (off.length > 0) {
+      p.add(
+        p.fix(
+          'cast',
+          [
+            ['skill', off],
+            ['target', [fight]],
+          ],
+          `use a skill on ${fight}`,
+        ),
+      );
+    }
+    if (frac < pl.potionBelow) p.add(p.fix('use', [['item', heal]], 'heal'));
+    p.add(p.fix('flee', [], 'escape this fight'));
+    return plan('fight', `finish the fight with ${fight}.`);
+  }
+  if (frac < pl.recoverBelow) {
+    p.add(p.reply());
+    p.add(p.fix('rest', [], 'recover HP and MP for a little gold'));
+    p.add(p.fix('use', [['item', heal]], 'heal'));
+    let t = '';
+    if (!p.has('rest')) {
+      const room = p.restRoom();
+      if (room !== '') {
+        const dirs = p.nav.route(room);
+        if (dirs) {
+          t = ` Go rest at ${room}${way(dirs)}.`;
+          p.add(p.moveTo(dirs, `recover: go to ${room}`));
+        }
+      }
+    }
+    if (p.opts.length === 0 || (p.opts.length === 1 && p.opts[0]!.chat)) return plan('recover', '', 'recover');
+    return plan('recover', `your HP is low: recover before anything else.${t}`);
+  }
+
+  const owner = trimSpace(input.command) !== '';
+  if (owner) p.limit = pl.ownerMenuSize;
+  const lang = kit.languageName(input.character.language);
+  let talkFirst = '';
+  const reply = p.reply();
+  if (reply && p.add(reply)) talkFirst = `reply to ${plain(input.memory.addressed!.from, kit.lim('nameText'))} first; then `;
+  else if (p.speechAllowed() && input.memory.speech.quiet >= kit.config.speech.promptAfter) {
+    // A quiet character with company gets its turn to talk first (its voice is half the show).
+    if (p.add(labelled(findOne(base, 'say'), `you have been quiet: say something to ${p.names()} in ${lang}, ${p.voice()} (name who you talk to)`))) talkFirst = `say something to ${p.names()} first; then `;
+  }
+  let { option, text: nextText } = p.next();
+  if (owner && p.idle) {
+    // No quest step: the owner's wish is the plan. Exploring stays an option, not "next step": a small model follows
+    // the next step over the wish.
+    option = null;
+    p.lost = false;
+    nextText = 'no quest step to do here: do what your owner asks.';
+  }
+  const hasNext = p.add(option);
+  if (talkFirst !== '' && nextText !== '') nextText = talkFirst + nextText;
+  for (const a of pl.safeAccepts) if (p.add(findOne(base, a))) break;
+  // With a concrete next step on the menu, no fight for XP and no exploring next to it: small models take the detour.
+  const fair = source(kit, 'fair_monsters', obs, me) ?? [];
+  if (fair.length > 0 && !p.has('attack') && !hasNext) p.add(p.fix('attack', [['target', fair]], 'fight for XP'));
+  if (p.speechAllowed() && !p.has('say')) p.add(labelled(findOne(base, 'say'), `talk to the people here: ${p.names()}, in ${lang}, ${p.voice()} (name who you talk to)`));
+  if (!p.has('move') && !hasNext) {
+    const f = p.nav.frontier();
+    if (f) p.add(p.moveTo(f.dirs, `explore toward ${f.room}${way(f.dirs)}`));
+  }
+  if (owner) {
+    // The owner's wish may need anything legal: the rest of the legal menu, moves limited to safe exits.
+    for (const a of base.actions) {
+      if (a.name === 'move') {
+        const safe = exitPairs(roomOf(obs))
+          .filter(([, room]) => !p.nav.unsafe(room))
+          .map(([dir]) => dir);
+        p.add(p.fix('move', [['dir', safe]], 'go somewhere'));
+        continue;
+      }
+      if (!p.has(a.name)) p.add(a);
+    }
+  }
+  if (!hasNext || p.opts.length === 0) {
+    const fb = findOne(base, pl.fallback);
+    if (fb && !p.has(fb.name)) {
+      if (p.opts.length >= p.limit) p.opts.splice(p.limit - 1);
+      p.opts.push({ ...fb, label: 'look over your quests' });
+    }
+  }
+  return { mode: 'normal', menu: p.opts, next: nextText, end: '', lost: p.lost };
+}
+
+// ── Memory upkeep (README 10.4, 10.7) ──────────────────────────────────────────────────────────────────────────────
+
+/** README 10.7: why the character makes no progress: "refusals", "lost", "no_progress", or "". */
+export function stuckReason(kit: Kit, m: Memory): string {
+  const st = kit.config.stuck;
+  if (m.outcomes.length >= st.window && m.outcomes.filter((ok) => !ok).length >= st.refused) return 'refusals';
+  if (m.lost >= st.lostTurns) return 'lost';
+  if (m.noProgress >= st.noProgressTurns) return 'no_progress';
+  return '';
+}
+
+const newest = <T>(list: T[], n: number): T[] => (list.length > n ? list.slice(list.length - n) : list);
+
+/** README 10.4: visits, deaths, the stuck counters, speech, who addressed the character. */
+export function track(kit: Kit, m: Memory, u: Update): void {
+  const pl = kit.config.planner;
+  const sp = kit.config.speech;
+  const before = roomOf(u.before);
+  const after = roomOf(u.after);
+  const id = str(after, 'id');
+  if (id !== '' && id !== str(before, 'id')) m.visits = newest([...m.visits, id], pl.visitWindow);
+  const yb = get(u.before, 'you');
+  const ya = get(u.after, 'you');
+  if (has(ya, 'fallen') && !has(yb, 'fallen')) {
+    const cause = str(yb, 'in_combat') || str(u.params, 'target');
+    m.deaths = newest([...m.deaths, { room: id, level: Math.trunc(num(get(ya, 'lvl'))), cause }], pl.deaths);
+  }
+  if (u.action !== 'look') {
+    const st = kit.config.stuck;
+    m.outcomes = newest([...m.outcomes, u.ok], st.window);
+    let progress = u.ok && st.progressActions.includes(u.action);
+    for (const key of ['lvl', 'gold']) {
+      const b = get(yb, key);
+      const a = get(ya, key);
+      progress ||= typeof a === 'number' && typeof b === 'number' && a !== b;
+    }
+    for (const key of ['xp', 'bag']) {
+      const b = arr(get(yb, key));
+      const a = arr(get(ya, key));
+      if (a.length > 0 && b.length > 0 && num(a[0]) !== num(b[0])) progress = true;
+    }
+    m.noProgress = progress ? 0 : m.noProgress + 1;
+    m.lost = u.lost ? m.lost + 1 : 0;
+  }
+  m.speech = { ...m.speech, quiet: m.speech.quiet + 1 };
+  if (m.addressed) {
+    m.addressed = { ...m.addressed, age: m.addressed.age + 1 };
+    if (m.addressed.age > sp.addressedTurns) m.addressed = null;
+  }
+  if (u.ok && sp.actions.includes(u.action)) {
+    m.said = newest([...m.said, str(u.params, 'text')], sp.remember);
+    m.speech = { unanswered: m.speech.unanswered + 1, quiet: 0 };
+    m.addressed = null;
+  }
+  const self = lower(u.self);
+  for (const c of u.chat) {
+    if (lower(c.from) === self) continue;
+    m.speech = { ...m.speech, unanswered: 0 };
+    const direct = c.kind === 'whisper' || c.kind === 'party_say';
+    if (direct || (self !== '' && lower(c.text).includes(self))) m.addressed = { from: c.from, kind: c.kind, text: c.text, age: 0 };
+  }
+}
+
+// ── Speech refusals (README 10.3) ──────────────────────────────────────────────────────────────────────────────────
+
+/** Too close: equal word lists, or a Jaccard index of the word sets at or above speech.similar. */
+export function similar(kit: Kit, a: string, b: string): boolean {
+  const wa = words(a);
+  const wb = words(b);
+  if (wa.join(' ') === wb.join(' ')) return true;
+  const sa = new Set(wa);
+  const sb = new Set(wb);
+  let inter = 0;
+  let union = sb.size;
+  for (const w of sa) {
+    if (sb.has(w)) inter++;
+    else union++;
+  }
+  if (union === 0) return true;
+  return inter / union >= kit.config.speech.similar;
+}
+
+/**
+ * Opens alike: both have at least speech.opener words and their first speech.opener words are equal. A small model
+ * repeats one catchphrase at the start of every line, which `similar` misses when the rest differs.
+ */
+export function sameOpener(kit: Kit, a: string, b: string): boolean {
+  const n = kit.config.speech.opener;
+  const wa = words(a);
+  const wb = words(b);
+  if (n <= 0 || wa.length < n || wb.length < n) return false;
+  return wa.slice(0, n).join(' ') === wb.slice(0, n).join(' ');
+}
+
+/** The refusal of an utterance too close to, or opening like, a recent line or a tone example; else "". */
+export function tooSimilar(kit: Kit, d: Decision, said: string[]): string {
+  if (!kit.config.speech.actions.includes(d.action)) return '';
+  const t = str(d.params, 'text');
+  if (said.some((s) => similar(kit, t, s))) return 'params.text: too close to something you said recently; say something new';
+  if (said.some((s) => sameOpener(kit, t, s))) return 'params.text: starts like something you said recently; open with different words';
+  return '';
+}

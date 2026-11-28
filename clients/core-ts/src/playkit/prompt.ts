@@ -2,8 +2,9 @@
 import { arr, canon, formatNumber, get, has, isObj, isTrue, members, num, text, type JV } from './jv.ts';
 import type { Kit } from './kit.ts';
 import { gauge, numText, str, strList } from './read.ts';
-import { buildMenu, paramsText, resting, type Menu, type SchemaDoc } from './schema.ts';
-import { clip, joinList, plain, quoted, render, unicodeTrim } from './text.ts';
+import { buildMenu, decisionSchema, paramsText, resting, type Menu, type SchemaDoc } from './schema.ts';
+import { buildPlan } from './planner.ts';
+import { clip, joinList, plain, quoted, render, trimSpace } from './text.ts';
 import type { Character, ChatLine, Last, Message, QuestTold, Recent, Turn, TurnInput, World } from './types.ts';
 import { worldPath } from './world.ts';
 
@@ -180,7 +181,7 @@ function inRoom(obsv: JV, list: string, id: string): boolean {
   return arr(get(roomOf(obsv), list)).some((x) => str(x, 'id') === id);
 }
 
-/** README 5.5. */
+/** README 5.5 (v1; in v2 the planner's next-step text takes its place in the turn prompt). */
 export function nextStep(kit: Kit, obsv: JV, me: JV, w: World): string {
   const q = get(obsv, 'quest');
   if (isObj(q)) {
@@ -227,7 +228,7 @@ export function nextStep(kit: Kit, obsv: JV, me: JV, w: World): string {
       const hints = kit.config.stepHints;
       const tpl = Object.prototype.hasOwnProperty.call(hints, doo) ? hints[doo]! : `${doo} {target}`;
       const h = tpl.replace(/\{target\}|\{need\}/g, (m) => (m === '{target}' ? target : formatNumber(need)));
-      return unicodeTrim(h) + tag;
+      return trimSpace(h) + tag;
     }
   }
   return '';
@@ -321,17 +322,27 @@ function ownerBlock(kit: Kit, command: string, me: JV): string {
   return lines.join('\n');
 }
 
+/** One line per signature, then (v2) ` - <label>`; an entry with a chat line is followed by it inside <chat>. */
 function actionsBlock(menu: Menu): string {
   const lines = ['Actions you can take now (params, AP cost):'];
-  for (const a of menu.actions) for (const sig of a.signatures) lines.push(`${sig} (${a.ap} AP)`);
+  for (const a of menu.actions) {
+    for (const sig of a.signatures) lines.push(`${sig} (${a.ap} AP)${a.label ? ` - ${a.label}` : ''}`);
+    if (a.chat) lines.push('<chat>', a.chat, '</chat>');
+  }
   return lines.join('\n');
 }
 
-/** README 1 `buildTurn`: the system and user messages and the menu with its decision schema. */
+/**
+ * README 1 `buildTurn`: the system and user messages and the menu with its decision schema. v2 (README 10.2): the
+ * planner curates the legal menu and writes the next step; `end` set means the session ends instead of a model call.
+ */
 export function buildTurn(kit: Kit, doc: SchemaDoc, input: TurnInput): Turn {
   const c = input.character;
-  const menu = buildMenu(kit, doc, input.observation, input.me, c.allowPvp, c.name, resting(doc, input.last, input.memory.recent));
-  const next = nextStep(kit, input.observation, input.me, input.memory.world);
+  const legal = buildMenu(kit, doc, input.observation, input.me, c.allowPvp, c.name, resting(doc, input.last, input.memory.recent));
+  const plan = buildPlan(kit, legal, input);
+  const menu: Menu = { actions: plan.menu, schema: decisionSchema(kit, plan.menu), said: [...input.memory.said, ...kit.voiceExamples(c.language)] };
+  const next = plan.next;
+  const end = plan.end === '' && menu.actions.length === 0 ? 'none' : plan.end;
   const user = render(kit.templates.turn, {
     status: statusBlock(kit, c, input.observation, input.me),
     place: placeBlock(kit, input.observation),
@@ -350,6 +361,9 @@ export function buildTurn(kit: Kit, doc: SchemaDoc, input: TurnInput): Turn {
       { role: 'user', content: user },
     ],
     menu,
+    mode: plan.mode,
+    end,
+    lost: plan.lost,
   };
 }
 

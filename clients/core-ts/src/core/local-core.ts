@@ -1081,6 +1081,7 @@ export class LocalCore implements Core {
       events: session.events,
       memory: live.memory,
       command: r.command && r.command.turnsLeft > 0 ? r.command.text : '',
+      map: null,
     });
     if (turn.menu.actions.length === 0) return this.endSession(live, 'why_none');
     live.thinking = true;

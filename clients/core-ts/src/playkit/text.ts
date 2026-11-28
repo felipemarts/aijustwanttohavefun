@@ -53,25 +53,6 @@ export function trimSpace(s: string): string {
   return cps.slice(a, b).join('');
 }
 
-/**
- * Go's `strings.TrimSpace` (Unicode White_Space), which the Go code uses for step hints (README 5.5 says only
- * "trimmed"). Kept separate so the difference is visible.
- */
-export function unicodeTrim(s: string): string {
-  const cps = codePoints(s);
-  let a = 0;
-  let b = cps.length;
-  while (a < b && isUnicodeSpace(cps[a]!)) a++;
-  while (b > a && isUnicodeSpace(cps[b - 1]!)) b--;
-  return cps.slice(a, b).join('');
-}
-
-/** Go's `unicode.IsSpace`. */
-function isUnicodeSpace(ch: string): boolean {
-  const r = ch.codePointAt(0)!;
-  return isSpace(ch) || r === 0x1680 || (r >= 0x2000 && r <= 0x200a) || r === 0x202f || r === 0x205f || r === 0x3000;
-}
-
 const NAME = /^[a-z_]+$/;
 
 /**
@@ -111,3 +92,66 @@ function tidy(s: string): string {
 }
 
 export const joinList = (items: readonly string[]): string => items.join(', ');
+
+/**
+ * Lower case one code point at a time, as Go's `strings.ToLower` does (simple case mapping: no final-sigma rule, and
+ * U+0130 becomes a plain "i").
+ */
+export function lower(s: string): string {
+  if (!/[^\p{ASCII}]/u.test(s)) return s.toLowerCase();
+  let out = '';
+  for (const ch of s) {
+    const l = ch.toLowerCase();
+    out += codePoints(l).length > 1 ? codePoints(l)[0]! : l;
+  }
+  return out;
+}
+
+/** Upper case of one code point where it maps to one code point (Go's simple mapping); else the code point itself. */
+function upperOne(ch: string): string {
+  const u = ch.toUpperCase();
+  return codePoints(u).length === 1 ? u : ch;
+}
+
+/** README 10.3: lower-cased words, the maximal runs of Unicode letters and digits. */
+export function words(s: string): string[] {
+  return lower(s).match(/[\p{L}\p{Nd}]+/gu) ?? [];
+}
+
+/**
+ * For text a length cap may have cut mid-word (thought, note): shorter than n code points, unchanged; else the first
+ * n-1 code points, cut back to the last whitespace when that falls in the second half, trimmed, then "…".
+ */
+export function clipWords(s: string, n: number): string {
+  let r = codePoints(s);
+  if (r.length < n || n <= 1) return s;
+  r = r.slice(0, n - 1);
+  for (let i = r.length - 1; i >= Math.floor(n / 2); i--) {
+    if (isSpace(r[i]!)) {
+      r = r.slice(0, i);
+      break;
+    }
+  }
+  return `${trimSpace(r.join(''))}…`;
+}
+
+const NAME_END = /^[\t\n\v\f\r ,:-]/;
+const NAME_TRIM = /^[\t\n\v\f\r \u0085\u00a0\u2028\u2029,:-]+/;
+
+/**
+ * README 10.7: a thought as the owner reads it, without a leading own name (with what follows it: whitespace, `,`,
+ * `:`, `-` or `'s `), the first letter left upper-cased. Small models write "Tilda needs to..." whatever the prompt.
+ */
+export function stripName(s: string, name: string): string {
+  const n = codePoints(name).length;
+  const cps = codePoints(s);
+  if (name === '' || cps.length < n || lower(cps.slice(0, n).join('')) !== lower(name)) return s;
+  let rest = cps.slice(n).join('');
+  if (!(rest === '' || rest.startsWith("'s ") || rest.startsWith('’s ') || NAME_END.test(rest))) return s;
+  if (rest.startsWith("'s ")) rest = rest.slice(3);
+  if (rest.startsWith('’s ')) rest = rest.slice(3);
+  rest = rest.replace(NAME_TRIM, '');
+  if (rest === '') return s;
+  const first = codePoints(rest)[0]!;
+  return upperOne(first) + rest.slice(first.length);
+}

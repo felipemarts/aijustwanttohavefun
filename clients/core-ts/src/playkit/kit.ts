@@ -1,6 +1,7 @@
 /** The playkit's data (playkit.json and the templates) as the port uses it. Go: `internal/playkit/kit.go`. */
 import { PLAYKIT_JSON, TEMPLATES } from './kit-data.ts';
 import { at, text, type JV } from './jv.ts';
+import { lower } from './text.ts';
 
 export type PaceName = 'relaxed' | 'normal' | 'active';
 
@@ -24,6 +25,39 @@ export type Config = {
   requests: { perMinute: number; turnGapMs: number; cooldownWaitSeconds: number; maxRetryAfterSeconds: number };
   sampling: { temperature: number; topK: number; repeatPenalty: number; maxTokens: number; chatMaxTokens: number };
   languages: Record<string, string>;
+  /** Playkit v2 (README 10.2): the curated menu and its modes. */
+  planner: {
+    menuSize: number;
+    ownerMenuSize: number;
+    fleeBelow: number;
+    recoverBelow: number;
+    potionBelow: number;
+    recoverWaitSeconds: number;
+    healingItems: string[];
+    healSkills: string[];
+    restFlag: string;
+    visitWindow: number;
+    visitMax: number;
+    deaths: number;
+    safeAccepts: string[];
+    fallback: string;
+  };
+  /** Playkit v2 (README 10.3): when the character talks, and how its lines are kept apart. */
+  speech: {
+    actions: string[];
+    remember: number;
+    similar: number;
+    opener: number;
+    maxUnanswered: number;
+    quietTurns: number;
+    addressedTurns: number;
+    promptAfter: number;
+    examples: Record<string, string[]>;
+    politeMarkers: string[];
+  };
+  /** Playkit v2 (README 10.7): `CharacterSummary.stuck`. */
+  stuck: { window: number; refused: number; noProgressTurns: number; lostTurns: number; progressActions: string[] };
+  engine: { timeoutBaseSeconds: number; floorTokensPerSecond: number; backoffSeconds: number };
 };
 
 export type TemplateName = 'system' | 'turn' | 'retry' | 'chat' | 'compact';
@@ -61,6 +95,21 @@ export class Kit {
     if (own(l, tag)) return l[tag]!;
     const primary = tag.split('-')[0]!;
     return own(l, primary) ? l[primary]! : tag;
+  }
+
+  /** README 10.2: the tone examples of a language: the exact tag, else the first tag (sorted) with the same primary subtag, else English. */
+  voiceExamples(tag: string): string[] {
+    const ex = this.config.speech.examples;
+    if (own(ex, tag)) return ex[tag]!;
+    const primary = tag.split('-')[0]!;
+    for (const t of Object.keys(ex).sort()) if (t.split('-')[0] === primary) return ex[t]!;
+    return own(ex, 'en') ? ex.en! : [];
+  }
+
+  /** README 10.2: the persona asks for a clean voice (it contains a polite marker, lower-cased). */
+  polite(persona: string): boolean {
+    const low = lower(persona);
+    return this.config.speech.politeMarkers.some((m) => low.includes(m));
   }
 
   /** README 6.4: a kind in wakeKinds, or in wakeOnName with the character's name in its text (lower-cased). */

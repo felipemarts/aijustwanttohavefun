@@ -9,8 +9,10 @@ import { decide, resolve } from './decide.ts';
 import { applyCompaction, chatTurn, compactionTurn, heard, recentOf, remember } from './memory.ts';
 import { buildTurn, nextStep, retryMessages } from './prompt.ts';
 import { parseSchemaDoc, type Menu, type SchemaDoc } from './schema.ts';
-import { observe, worldPath } from './world.ts';
-import type { ChatInput, ChatLine, Decision, GameErr, Memory, Message, Recent, Resolution, Turn, TurnInput, World } from './types.ts';
+import { stuckReason, track } from './planner.ts';
+import { stripName } from './text.ts';
+import { observe, observeProbe, parseWorldMap, toProbe, worldPath } from './world.ts';
+import type { ChatInput, ChatLine, Decision, GameErr, Memory, Message, Recent, Resolution, Turn, TurnInput, Update, World, WorldMap } from './types.ts';
 
 export class Playkit {
   readonly kit: Kit;
@@ -49,6 +51,30 @@ export class Playkit {
   observe(world: World, observation: JV): void {
     observe(this.kit, world, observation);
   }
+  /** README 10.1: GET /api/public/rooms/<id> joins the world map. */
+  observeProbe(world: World, id: string, probe: JV): void {
+    observeProbe(world, id, probe);
+  }
+  /** README 10.1: the rooms behind the current exits to probe. */
+  toProbe(world: World, observation: JV): string[] {
+    return toProbe(world, observation);
+  }
+  /** README 10.1: the body of GET /api/public/world. Throws on text that is not JSON. */
+  parseWorldMap(body: string | JV): WorldMap {
+    return parseWorldMap(body);
+  }
+  /** README 10.4: memory upkeep after every turn (and once at session start with the /look chat lines). */
+  track(memory: Memory, update: Update): void {
+    track(this.kit, memory, update);
+  }
+  /** README 10.7: "refusals", "lost", "no_progress", or "". */
+  stuckReason(memory: Memory): string {
+    return stuckReason(this.kit, memory);
+  }
+  /** README 10.7: a thought as the owner reads it, without a leading own name. */
+  stripName(thought: string, name: string): string {
+    return stripName(thought, name);
+  }
   path(world: World, from: string, to: string): string[] {
     return worldPath(world, from, to);
   }
@@ -74,7 +100,8 @@ export class Playkit {
 
 export { Kit, type Config, type PaceName } from './kit.ts';
 export * from './types.ts';
-export { SchemaDoc, ACTION_STEPS, MENU_STEPS, buildMenu, findAction, menuNames, paramsText, resting, signature, source, type Menu, type MenuAction, type ActionStep, type MenuStep } from './schema.ts';
+export { buildPlan, sameOpener, similar, stuckReason, tooSimilar, track, type Plan } from './planner.ts';
+export { SchemaDoc, ACTION_STEPS, MENU_STEPS, buildMenu, findAction, findOne, menuNames, paramsText, resting, signature, source, type Menu, type MenuAction, type ActionStep, type MenuStep } from './schema.ts';
 export { ERR_NOT_JSON, extract, validateSchema } from './decide.ts';
 export * as jv from './jv.ts';
 export * as text from './text.ts';

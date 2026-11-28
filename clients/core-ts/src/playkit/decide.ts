@@ -2,7 +2,8 @@
 import { arr, canon, cpLength, equal, formatNumber, get, has, isObj, members, num, obj, parse, quote, text, wellFormed, type JV } from './jv.ts';
 import type { Kit } from './kit.ts';
 import { findAction, menuNames, type Menu } from './schema.ts';
-import { clip } from './text.ts';
+import { tooSimilar } from './planner.ts';
+import { clip, clipWords } from './text.ts';
 import type { Decision, Resolution } from './types.ts';
 
 export const ERR_NOT_JSON = 'the answer is not one valid JSON object';
@@ -192,7 +193,7 @@ export function validateDecision(kit: Kit, v: JV, menu: Menu): { decision: Decis
     const x = get(v, key);
     if (x === undefined || x === null) continue;
     if (typeof x !== 'string') return { problem: `${key}: must be a string` };
-    d[key] = clip(x, max);
+    d[key] = clipWords(x, max);
   }
   const pv = get(v, 'params');
   if (pv !== undefined && pv !== null) d.params = pv;
@@ -201,6 +202,8 @@ export function validateDecision(kit: Kit, v: JV, menu: Menu): { decision: Decis
   if (p1) return { problem: p1 };
   const p2 = forbiddenText(kit, d.params, 'params');
   if (p2) return { problem: p2 };
+  const p3 = tooSimilar(kit, d, menu.said);
+  if (p3) return { problem: p3 };
   return { decision: d };
 }
 

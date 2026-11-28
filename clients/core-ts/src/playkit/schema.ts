@@ -2,8 +2,9 @@
  * The menu and the per-turn schema (README 3; Go: `internal/playkit/schema.go`).
  *
  * The menu is built as a pipeline: candidate actions, then each action through `ACTION_STEPS` (a step may change its
- * params or drop it), then the whole menu through `MENU_STEPS` (filters and, in playkit v2, ranking). Adding a v2 rule
- * means adding a step here, driven by playkit.json.
+ * params or drop it), then the whole menu through `MENU_STEPS`, then the loop breakers. This is the legal menu L of
+ * README 3.2; the v2 planner (`planner.ts`, README 10.2) curates it afterwards, since it needs the whole turn input
+ * (memory, map, the owner's command) and runs after the loop breakers, as the Go core does.
  */
 import { arr, canon, clone, get, has, isObj, isTrue, members, num, obj, parse, text, type JObj, type JV } from './jv.ts';
 import type { Kit } from './kit.ts';
@@ -45,14 +46,33 @@ export function parseSchemaDoc(body: string | JV): SchemaDoc {
   return new SchemaDoc(text(get(v, 'api_version')), text(get(v, 'skill_version')), out);
 }
 
-export type MenuAction = { name: string; ap: number; params: JV; signatures: string[] };
-export type Menu = { actions: MenuAction[]; schema: JObj };
+/**
+ * One entry of the menu. v2: `label` says why the planner offers it (shown after the AP cost); `chat` is a quoted
+ * line shown under it, inside <chat>.
+ */
+export type MenuAction = { name: string; ap: number; params: JV; signatures: string[]; label?: string; chat?: string };
+/** v2: `said` holds the character's last utterances and the tone examples; a new one too close to any is refused. */
+export type Menu = { actions: MenuAction[]; schema: JObj; said: string[] };
 
+/** The action names in order, each once (v2: one action may be offered more than once with different params). */
 export function menuNames(m: Menu): string[] {
-  return m.actions.map((a) => a.name);
+  const out: string[] = [];
+  for (const a of m.actions) if (!out.includes(a.name)) out.push(a.name);
+  return out;
 }
 
+/**
+ * The entry for an action. When the menu offers it more than once (v2), the params of all its entries are merged as
+ * `{"anyOf": [...]}`, in menu order.
+ */
 export function findAction(m: Menu, name: string): MenuAction | undefined {
+  const found = m.actions.filter((a) => a.name === name);
+  if (found.length <= 1) return found[0];
+  return { ...found[0]!, params: obj(['anyOf', found.map((f) => f.params)]) };
+}
+
+/** The first entry for an action, unmerged. */
+export function findOne(m: Menu, name: string): MenuAction | undefined {
   return m.actions.find((a) => a.name === name);
 }
 
@@ -241,7 +261,7 @@ const castStep: ActionStep = (ctx, c) => {
 /** The per-action steps, in order. */
 export const ACTION_STEPS: ActionStep[] = [adjustStep, omitStep, narrowStep, castStep];
 
-/** The menu-wide steps, in order (playkit v2 adds its survival filters and ranking here). */
+/** The menu-wide steps, in order, before the loop breakers (none today: the v2 planner runs after the whole menu). */
 export const MENU_STEPS: MenuStep[] = [];
 
 // ── The menu ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -284,7 +304,7 @@ export function buildMenu(kit: Kit, doc: SchemaDoc, obsv: JV, me: JV, allowPvp: 
     const kept = actions.filter((a) => !rest.includes(a.name));
     if (kept.length) actions = kept;
   }
-  return { actions, schema: decisionSchema(kit, actions) };
+  return { actions, schema: decisionSchema(kit, actions), said: [] };
 }
 
 export type RecentLike = { action: string; params: JV; ok: boolean };

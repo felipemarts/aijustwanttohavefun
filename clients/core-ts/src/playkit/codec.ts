@@ -1,9 +1,9 @@
 /**
  * The playkit's shapes to and from JSON values: how the vectors' inputs are read (with Go's `encoding/json` rules:
- * absent means zero) and how memory is stored (Go's marshal rules: empty `world` maps and `told` are left out).
+ * absent means zero) and how memory is stored (Go's marshal rules: empty `world` maps, `told` and the other v2 lists, and a null `addressed`, are left out).
  */
 import { arr, get, isObj, isTrue, members, num, obj, parse, text, write, type JObj, type JV } from './jv.ts';
-import { emptyWorld, type Character, type ChatInput, type ChatLine, type GameErr, type Last, type Memory, type Recent, type TurnInput, type World } from './types.ts';
+import { emptyWorld, type Addressed, type Character, type ChatInput, type ChatLine, type GameErr, type Last, type Memory, type Recent, type TurnInput, type World, type WorldMap } from './types.ts';
 
 export function characterFrom(v: JV | undefined): Character {
   return {
@@ -49,6 +49,7 @@ export function worldFrom(v: JV | undefined): World {
   for (const [id, exits] of members(get(v, 'rooms'))) w.rooms.set(id, arr(exits).map((e) => [text(arr(e)[0]), text(arr(e)[1])] as [string, string]));
   for (const [k, x] of members(get(v, 'npcs'))) w.npcs.set(k, text(x));
   for (const [k, x] of members(get(v, 'monsters'))) w.monsters.set(k, text(x));
+  for (const [k, x] of members(get(v, 'danger'))) w.danger.set(k, Math.trunc(num(x)));
   return w;
 }
 
@@ -60,7 +61,30 @@ export function memoryFrom(v: JV | undefined): Memory {
     noteWait: Math.trunc(num(get(v, 'noteWait'))),
     world: worldFrom(get(v, 'world')),
     told: arr(get(v, 'told')).map((t) => ({ quest: text(get(t, 'quest')), text: text(get(t, 'text')) })),
+    visits: arr(get(v, 'visits')).map((x) => text(x)),
+    deaths: arr(get(v, 'deaths')).map((d) => ({ room: text(get(d, 'room')), level: Math.trunc(num(get(d, 'level'))), cause: text(get(d, 'cause')) })),
+    said: arr(get(v, 'said')).map((x) => text(x)),
+    speech: { unanswered: Math.trunc(num(get(get(v, 'speech'), 'unanswered'))), quiet: Math.trunc(num(get(get(v, 'speech'), 'quiet'))) },
+    addressed: addressedFrom(get(v, 'addressed')),
+    outcomes: arr(get(v, 'outcomes')).map((x) => isTrue(x)),
+    noProgress: Math.trunc(num(get(v, 'noProgress'))),
+    lost: Math.trunc(num(get(v, 'lost'))),
   };
+}
+
+function addressedFrom(v: JV | undefined): Addressed | null {
+  if (!isObj(v)) return null;
+  return { from: text(get(v, 'from')), kind: text(get(v, 'kind')), text: text(get(v, 'text')), age: Math.trunc(num(get(v, 'age'))) };
+}
+
+/** A `WorldMap` as stored (Go's JSON of it: `order`, and `rooms` by id with zone, flags and exit pairs). */
+export function worldMapFrom(v: JV | undefined): WorldMap | null {
+  if (!isObj(v)) return null;
+  const m: WorldMap = { order: arr(get(v, 'order')).map((x) => text(x)), rooms: new Map() };
+  for (const [id, r] of members(get(v, 'rooms'))) {
+    m.rooms.set(id, { zone: text(get(r, 'zone')), flags: arr(get(r, 'flags')).map((x) => text(x)), exits: arr(get(r, 'exits')).map((e) => [text(arr(e)[0]), text(arr(e)[1])] as [string, string]) });
+  }
+  return m;
 }
 
 export function worldTo(w: World): JObj {
@@ -68,6 +92,7 @@ export function worldTo(w: World): JObj {
   if (w.rooms.size) out.set('rooms', new Map([...w.rooms.entries()].map(([id, exits]) => [id, exits.map(([d, r]) => [d, r])])));
   if (w.npcs.size) out.set('npcs', new Map([...w.npcs.entries()]));
   if (w.monsters.size) out.set('monsters', new Map([...w.monsters.entries()]));
+  if (w.danger.size) out.set('danger', new Map([...w.danger.entries()]));
   return out;
 }
 
@@ -82,6 +107,14 @@ export function memoryTo(m: Memory): JObj {
     ['world', worldTo(m.world)],
   );
   if (m.told.length) out.set('told', m.told.map((t) => obj(['quest', t.quest], ['text', t.text])));
+  if (m.visits.length) out.set('visits', [...m.visits]);
+  if (m.deaths.length) out.set('deaths', m.deaths.map((d) => obj(['room', d.room], ['level', d.level], ['cause', d.cause])));
+  if (m.said.length) out.set('said', [...m.said]);
+  out.set('speech', obj(['unanswered', m.speech.unanswered], ['quiet', m.speech.quiet]));
+  if (m.addressed) out.set('addressed', obj(['from', m.addressed.from], ['kind', m.addressed.kind], ['text', m.addressed.text], ['age', m.addressed.age]));
+  if (m.outcomes.length) out.set('outcomes', [...m.outcomes]);
+  out.set('noProgress', m.noProgress);
+  out.set('lost', m.lost);
   return out;
 }
 
@@ -97,6 +130,7 @@ export function turnInputFrom(v: JV): TurnInput {
     events: arr(get(v, 'events')).map((e) => text(e)),
     memory: memoryFrom(get(v, 'memory')),
     command: text(get(v, 'command')),
+    map: worldMapFrom(get(v, 'map')),
   };
 }
 

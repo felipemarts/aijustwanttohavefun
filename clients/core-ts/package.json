@@ -20,8 +20,7 @@
     "test:json": "vitest run --coverage --reporter=json --outputFile=.vitest/results.json",
     "check": "npm run typecheck && npm run lint && npm run test:json",
     "harness": "node --experimental-strip-types harness/play.ts",
-    "sync-playkit": "node --experimental-strip-types scripts/sync-playkit.ts",
-    "test:vectors-v1": "PLAYKIT_DIR=${PLAYKIT_DIR:?set PLAYKIT_DIR to a v1 playkit folder} vitest run test/playkit-vectors.test.ts"
+    "sync-playkit": "node --experimental-strip-types scripts/sync-playkit.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

@@ -1,6 +1,8 @@
 /**
  * The playkit's golden vectors, read from clients/playkit/vectors (no copies), compared as the Go test compares them:
- * canonical JSON (key order ignored) for everything, plus member order for `schema`.
+ * canonical JSON (key order ignored) for everything, plus member order for `schema`. Each file is driven as
+ * clients/desktop/internal/playkit/vectors_test.go drives it (playkit v2: `planner.json` with `map.json`, the `track`
+ * and `stuck` cases of `memory.json`, `clipWords` and `stripName` in `text.json`).
  *
  * `PLAYKIT_DIR` points the test at another copy of the playkit folder. When the playkit on disk is a different
  * version from the one embedded in this port (src/playkit/kit-data.ts), its vectors cannot pass and are skipped with
@@ -10,9 +12,9 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { Playkit, chatInputFrom, chatLinesFrom, memoryFrom, memoryTo, recentFrom, turnInputFrom, worldFrom, worldTo, type Menu, type Message } from '../src/playkit/index.ts';
+import { Playkit, chatInputFrom, menuNames, chatLinesFrom, memoryFrom, memoryTo, recentFrom, turnInputFrom, worldFrom, worldTo, type Menu, type Message } from '../src/playkit/index.ts';
 import { arr, canon, equal, formatNumber, get, num, obj, parse, quote, text, write, type JV } from '../src/playkit/jv.ts';
-import { clip, oneLine, plain, quoted, render } from '../src/playkit/text.ts';
+import { clip, clipWords, oneLine, plain, quoted, render, stripName } from '../src/playkit/text.ts';
 import { PLAYKIT_JSON, TEMPLATES } from '../src/playkit/kit-data.ts';
 
 const dir = process.env.PLAYKIT_DIR ? pathToFileURL(`${resolvePath(process.env.PLAYKIT_DIR)}/`) : new URL('../../playkit/', import.meta.url);
@@ -45,8 +47,19 @@ describe.skipIf(!sameVersion)('playkit golden vectors', () => {
   it.each(promptCases.map((c, i) => [text(get(c, 'name')), i] as const))('prompts: %s', (name, i) => {
     const c = promptCases[i]!;
     const turn = pk.buildTurn(doc, turnInputFrom(get(c, 'input')!));
-    const got = obj(['messages', messagesValue(turn.messages)], ['menu', turn.menu.actions.map((a) => a.name)], ['schema', turn.menu.schema]);
+    const got = obj(['messages', messagesValue(turn.messages)], ['menu', menuNames(turn.menu)], ['schema', turn.menu.schema]);
     // Byte for byte on the prompt text first: the most useful failure.
+    const want = get(c, 'expect');
+    arr(get(want, 'messages')).forEach((m, k) => expect(turn.messages[k]?.content, `${name} message ${k}`).toBe(text(get(m, 'content'))));
+    check(c, got, name);
+  });
+
+  const worldMap = pk.parseWorldMap(readFileSync(new URL('vectors/map.json', dir), 'utf8'));
+  const plannerCases = cases('planner.json');
+  it.each(plannerCases.map((c, i) => [text(get(c, 'name')), i] as const))('planner: %s', (name, i) => {
+    const c = plannerCases[i]!;
+    const turn = pk.buildTurn(doc, { ...turnInputFrom(get(c, 'input')!), map: worldMap });
+    const got = obj(['mode', turn.mode], ['end', turn.end], ['menu', menuNames(turn.menu)], ['messages', messagesValue(turn.messages)], ['schema', turn.menu.schema]);
     const want = get(c, 'expect');
     arr(get(want, 'messages')).forEach((m, k) => expect(turn.messages[k]?.content, `${name} message ${k}`).toBe(text(get(m, 'content'))));
     check(c, got, name);
@@ -106,6 +119,12 @@ describe.skipIf(!sameVersion)('playkit golden vectors', () => {
         got = render(text(get(c, 'tpl')), vals);
         break;
       }
+      case 'clipWords':
+        got = clipWords(text(inp), n);
+        break;
+      case 'stripName':
+        got = stripName(text(inp), text(get(c, 'charName')));
+        break;
       case 'number':
         got = formatNumber(num(inp));
         break;
@@ -135,6 +154,25 @@ describe.skipIf(!sameVersion)('playkit golden vectors', () => {
         check(c, obj(['world', worldTo(w)], ['path', pk.path(w, text(get(c, 'from')), text(get(c, 'to')))]), label);
         break;
       }
+      case 'track': {
+        const m = memoryFrom(get(c, 'memory'));
+        const u = get(c, 'update');
+        pk.track(m, {
+          before: get(u, 'before') ?? null,
+          after: get(u, 'after') ?? null,
+          action: text(get(u, 'action')),
+          params: get(u, 'params') ?? null,
+          ok: get(u, 'ok') === true,
+          chat: chatLinesFrom(get(u, 'chat')),
+          self: text(get(u, 'self')),
+          lost: get(u, 'lost') === true,
+        });
+        check(c, obj(['memory', memoryTo(m)]), label);
+        break;
+      }
+      case 'stuck':
+        check(c, pk.stuckReason(memoryFrom(get(c, 'memory'))), label);
+        break;
       case 'compaction': {
         const notes = arr(get(c, 'notes')).map((x) => text(x));
         const t = pk.compactionTurn(text(get(c, 'charName')), notes);
@@ -154,8 +192,8 @@ describe.skipIf(!sameVersion)('playkit golden vectors', () => {
 
   it('every vector file is covered', () => {
     const files = readdirSync(new URL('vectors/', dir)).sort();
-    for (const f of ['chat.json', 'decisions.json', 'memory.json', 'prompts.json', 'schema.json', 'text.json']) expect(files).toContain(f);
-    expect(promptCases.length + decisionCases.length + textCases.length + memoryCases.length + chatCases.length).toBeGreaterThan(70);
+    for (const f of ['chat.json', 'decisions.json', 'map.json', 'memory.json', 'planner.json', 'prompts.json', 'schema.json', 'text.json']) expect(files).toContain(f);
+    expect(promptCases.length + plannerCases.length + decisionCases.length + textCases.length + memoryCases.length + chatCases.length).toBeGreaterThan(120);
   });
 
   it('the embedded kit is the same as clients/playkit (run `npm run sync-playkit`)', () => {
@@ -164,6 +202,6 @@ describe.skipIf(!sameVersion)('playkit golden vectors', () => {
     const names = readdirSync(new URL('prompts/', dir)).filter((f) => f.endsWith('.txt')).map((f) => f.slice(0, -4)).sort();
     expect(Object.keys(TEMPLATES).sort()).toEqual(names);
     for (const n of names) expect(TEMPLATES[n], n).toBe(lf(readFileSync(new URL(`prompts/${n}.txt`, dir), 'utf8')));
-    expect(pk.version.startsWith('1.')).toBe(true);
+    expect(pk.version.startsWith('2.')).toBe(true);
   });
 });
