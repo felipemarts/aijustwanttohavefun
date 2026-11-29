@@ -34,7 +34,7 @@ Rules of the design that must not change without asking the owner:
 |---|---|
 | Game (milestones M0 to M8 of the spec) | Implemented, tested and deployed on a single VM behind nginx, with continuous deployment from CI. The launch checklist of `docs/DEPLOY.md` section 13 was not walked through on the production host. |
 | Added later: wishing fountain, rebuilt director mode, director voice | Done and committed |
-| Player clients (`clients/`) | **In progress, interrupted.** See the next section; this is where you continue. |
+| Player clients (`clients/`) | **In progress.** The desktop program plays and both cores pass every vector; the second acceptance run, the interface pass and any phone build are still to do. See the next section. |
 
 Checks on the last commit, run on a quiet machine: `pnpm typecheck` and `eslint` clean, 940 tests passing and 3
 skipped (the Postgres store tests, which need `TEST_DATABASE_URL`), `content:check` clean, web build clean, six
@@ -61,112 +61,102 @@ LFM3 is the default model; Ollama, LM Studio and any OpenAI-compatible URL must 
 
 | Folder | Check | Result when I last ran it |
 |---|---|---|
-| `clients/desktop` | `go vet ./... && go test ./...`, then build for windows, darwin, linux on amd64 and arm64 with `CGO_ENABLED=0` | vet clean, 24 tests pass. Six targets built at the v1 state and, by the Go agent's note, again late in v2; I did not rebuild them after its last edits. |
-| `clients/core-ts` | `npm run check` | typecheck and lint clean, 59 tests pass, 109 skipped (see below) |
-| `clients/mobile` | `npm run check` | passes |
+| `clients/desktop` | `gofmt -l .`, `go vet ./... && go test ./...`, then build for windows, darwin, linux on amd64 and arm64 with `CGO_ENABLED=0` | clean, all tests pass (on Windows), six targets build |
+| `clients/core-ts` | `npm run check` | passes: 239 tests, none skipped |
+| `clients/mobile` | `npm run check` | passes (`npm ci --ignore-scripts` on Windows: the `llama.rn` install script fails under Git Bash) |
 
 ### How the pieces were verified
 
-- **Go program, version 1 of the brain:** a character played 150 real turns on the built-in LFM3 1.7B (Q4_K_M) on an
-  8 GB M1: 13 tokens/s, about 10 s per turn, every answer schema-valid, 71% of actions accepted by the game, 4
-  tutorial quests, then stuck at level 1, one avoidable death. Verdict: it follows explicit steps but cannot explore,
-  fight sensibly or hold a conversation.
-- **Interface against the real Go program**, in Chromium at phone and desktop widths, English and Portuguese: session
-  cookie flow, engine screen (installed model; download, pause, resume, cancel against a scratch cache), the
-  OpenAI-compatible provider flow, about 40 turns arriving over SSE, a command sent in Talk obeyed, the claim link.
-  This was against the Go program **before** the nine defects below were fixed.
-- **TypeScript core:** all 85 version 1 golden vectors pass (I re-ran them against a v1 snapshot), plus 40 turns
-  against a real game server with a scripted stand-in for the model.
-- **Not verified anywhere:** anything on a phone, an emulator or a native build; Windows and Linux at run time (they
-  only cross-compile); Ollama and LM Studio against the real programs (not installed on this machine); the OS keychain
-  outside macOS.
+- **Desktop program, on Windows 11** (i9-10900, 32 GB, CPU build of llama.cpp, about 17 to 20 tokens/s): `go vet`,
+  `go test`, the six cross-builds, the pinned download of engine and model, the situation bench, and one full
+  acceptance run against a local game server (below). This was the first time the Go program ran on Windows; two
+  test failures were Windows-only and are fixed.
+- **Desktop program, version 1 of the brain, on an 8 GB M1 earlier:** 150 turns, 71% accepted, stuck at level 1.
+- **TypeScript core:** every playkit vector passes with none skipped (`npm run check` in `clients/core-ts`, 239
+  tests), so both cores build the same turns. Never run against a real model.
+- **Interface:** checked in Chromium against the Go program only before the second pass; `npm run check` in
+  `clients/mobile` passes. The web export and the browser check of the second pass are still to do.
+- **Not verified anywhere:** a phone, an emulator or a native build; Linux at run time; Ollama and LM Studio against
+  the real programs; the OS keychain on Windows and Linux (the tests use the file store).
 
 ### Where each piece stopped
 
-Two agents were cut off mid-task by a spend limit, without a final report. What follows is from their notes and from
-what I could re-run.
+**Playkit version 2 (Go, the reference).** Done since the last handoff, each with tests and vectors:
 
-**Go program and playkit version 2.** The owner's ruling after the version 1 result: code decides survival, routes and
-what is on the menu; the model picks from a short curated menu and supplies personality and speech. Written and in
-the tree:
+- A deadlock froze every character at its first action (`showThought` locked a mutex its caller held). It came
+  with the last edits of the interrupted agent and is fixed; `TestRunnerPlaysTurns` plays turns through the runner.
+- Repeated openers: a line whose first 3 words equal a recent line's or a tone example's is refused
+  (`speech.opener`).
+- Thoughts in the character's language: the answer line shows `"thought": "<in {{language_name}}>"`. Before, every
+  pt-BR thought came out in English. Repeating the language at the end of the turn also worked but broke the
+  owner's wish (bench `owner_market` 0/3).
+- With an owner command and no quest step, exploring is no longer the "next step".
+- Gated exits (a bridge a village project has yet to build): a move refused with `NOT_AVAILABLE_HERE` is remembered
+  in `memory.blocked` for 100 turns and kept off routes.
+- Next steps for the social and board quest steps: `friend`, `party`, `trade`, `board_post`, `journal`.
+- `placeIn` also matches the names of visited rooms (`world.names`), so a quest text in Portuguese finds its room.
 
-- The planner (`internal/playkit/planner.go`, README section 10): modes, a menu of about 6 actions, survival filters,
-  frontier exploration, speech rules (only with someone present, no near-repeats), remembered deaths.
-- A crude, foul-mouthed default voice in `prompts/system.txt`, which the owner's persona overrides; thoughts and notes
-  in the character's language. The owner asked for the crude voice because it is funnier to watch.
-- A situation bench: `clients/playkit/bench/situations.json`, 32 recorded situations with machine-checked
-  expectations, run with `ajwf-player bench` (README section 11). Its last pass: 32 of 32, 5 minutes of model time.
-- Keep-awake while a character plays (`internal/awake`, `Settings.keepAwake`), `CharacterSummary.stuck`, a timeout on
-  engine requests, and fixes for nine defects the interface test found (cancelled download shown as paused, raw engine
-  errors on screen, characters created paused, summaries not re-rendered on a language change, raw JSON on a
-  cross-site navigation, clipped thoughts). The agent wrote tests for these; the interface has not been re-checked
-  against them in a browser.
+Bench (`ajwf-player bench`, 36 situations, 3.4 minutes of model time): **35/36**. The failure, `no_repeat`, is the
+model copying the quoted tone example even after the opener refusal; the turn then has no decision. A word list
+instead of a sentence fixed that one but made two others worse, so the sentences stay.
 
-The acceptance run was interrupted. Targets for a fresh claimed character in 300 turns: whole tutorial chain, level
-3, at most one death, at least 85% accepted, no utterance repeated verbatim, one real two-sided exchange. The partial
-result, two characters at about 100 turns each (a cleric in Portuguese, a warrior in English):
+**Acceptance run 1 of 2** (LFM3 1.7B, built-in engine, a fresh claimed cleric in pt-BR and warrior in English, pace
+`active`, local server with no other agents), before the last three fixes above:
 
-| Measure | Result at about turn 100 |
-|---|---|
-| Accepted by the game | 100% for both |
-| First answer valid | 99% and 100% |
-| Tutorial quests done | 6 each, by turn 60 |
-| Level | still 1 |
-| Deaths | 0 |
-| Speech | all lines distinct, 2 and 4 replies to someone, nothing masked by the game's word filter |
+| Measure | Brisa (pt-BR), turns 100 / 200 / 300 | Hadrik (en), turns 100 / 200 / 294 | Target |
+|---|---|---|---|
+| Accepted by the game | 83% / 66% / 62% | 94% / 92% / 83% | ≥ 85% |
+| Tutorial quests done | 6 / 6 / 6 | 8 / 8 / 8 | all 20 |
+| Level | 2 | 2 | 3 |
+| Deaths | 0 | 0 | ≤ 1 |
+| Lines said | 38, all distinct | 37, all distinct | none repeated |
+| Two-sided exchange | yes, many, crude and in each one's language | | one |
+| First answer valid | 89% | 92% | |
 
-Two problems were visible when it stopped:
+Why they stalled: Brisa's route kept going through the unbuilt bridge (118 refused moves, 168 for both), and
+Hadrik's *First Friend* step had no option, so he looped on `quest_list`. Both are fixed above, but no run has
+measured the fixes: the owner chose to stop before the second and last acceptance run. Remaining known weakness: a
+turn whose first answer and retry are both refused ends the session ("nothing to do"), wasting the pace's gap.
 
-- After the sixth quest the characters mostly walk (about 60% of actions are `move`). The agent's last note blames
-  `placeIn` in the planner, which skips the current room, so a quest place never matches while standing in it. It was
-  removing that exclusion when it was cut off; check whether the edit landed.
-- The English character opened 9 of its 14 lines with "Oi, you lazy sod", one of the voice examples in
-  `playkit.json`. The near-repeat rule compares whole lines and misses a repeated opener.
+**TypeScript core.** Ported to v2 by an Opus agent (stopped by the account's spend limit after its commits) and
+brought level with the last Go fixes. Its report never arrived: review `git log -- clients/core-ts` (commits
+`edfcaf6` to `48c3ddd`) before building on it, and whether it changed `src/ports.ts`.
 
-**TypeScript core.** It implements playkit version 1. The playkit on disk is now 2.0.0, so the vector test skips the
-version-dependent cases (that is the 109 skipped) rather than fail. It needs the sync to version 2. The author left
-the menu as two lists of steps (`ACTION_STEPS`, `MENU_STEPS`) for that purpose, and `npm run sync-playkit` embeds the
-kit. The "What changed" list at the end of `clients/playkit/README.md` is meant to drive the sync; it may miss the
-agent's last hour of changes, so diff against the Go code as well.
-
-**Interface, second pass.** In the tree: the contract's `stuck` field with wording in the interface, the keep-awake
-toggle, the persona hints about the crude voice, the in-app core wired for phones (`src/core/create-local.native.ts`
-and `src/core/native/` adapters for secure storage, SQLite, file system, `llama.rn`), a streamed SHA-256 check of the
-model file, `eas.json`, and `clients/mobile/README.md` for building on another machine. By the agent's note the
-Android and iOS JavaScript bundles build (`npx expo export --platform android|ios`). Not done: the web export and the
-browser check of the screens changed in this pass, and its final report, so treat these as open questions: whether
-`expo/fetch` honours `redirect: 'manual'`, whether the Android cleartext and architecture settings appear in
-`npx expo config --type introspect`, and whether it needed changes to `clients/core-ts/src/ports.ts`.
+**Interface.** The 33 pending keys are translated (`PENDING_KEYS` is empty); Japanese and Chinese need a native
+reviewer like the rest. Still open from the second pass: the web export and browser check, and whether `expo/fetch`
+honours `redirect: 'manual'`, whether the Android settings appear in `npx expo config --type introspect`.
 
 ### What to do next, in order
 
-1. **Finish playkit version 2 in Go.** Check the `placeIn` edit, fix the repeated opener, run `go vet` and `go test`,
-   then the bench, then one acceptance run. Report the table above at turns 100, 200 and 300. If the targets are
-   missed, say which and why; the owner will decide whether LFM3 stays the default.
-2. **Sync `clients/core-ts` to version 2** until every vector passes with none skipped.
-3. **Finish the interface pass:** web export, browser check of the changed screens against the current Go program,
-   then `clients/build-webui.sh` and a run of the Go program with the real interface embedded.
-4. **Translate the interface's pending keys:** 33 keys listed in `PENDING_KEYS` in `clients/mobile/src/i18n/i18n.ts`
-   need es, fr, ja and zh-CN; translator notes are in `src/i18n/notes.en.json`. Then empty the list.
-5. **One short real-model run of the TypeScript core** (about 10 turns through `harness/play.ts` against a local
-   `llama-server`), which has never been done.
-6. **CI and docs:** jobs for the three client folders, a section in the root `README.md` (it does not mention the
-   clients yet), and player-facing instructions.
-7. **Native builds** on a machine with room for them, following `clients/mobile/README.md`. This machine cannot.
+1. **Acceptance run 2 of 2** with the fixes above, same setup, the table at turns 100, 200 and 300 (the scratch
+   script that computed it read `characters/*/log.jsonl`: a character's own lines are only in the logs of whoever
+   heard them). If the targets are missed again, report and let the owner decide on LFM3 (decision 2).
+2. **Interface pass:** web export, browser check of the changed screens against the current Go program with the
+   scripted engine, then `clients/build-webui.sh` and a run of the Go program with the real interface embedded.
+3. **One short real-model run of the TypeScript core** (about 10 turns through `harness/play.ts`).
+4. **CI:** `.github/workflows/clients.yml` (separate from CI, so it never gates the deploy) has never run: watch
+   its first run after the next push.
+5. **Native builds** on a machine that can, following `clients/mobile/README.md`.
 
 ### Rules for testing with the local model
 
 The owner set these after three agents loaded the model at once and the machine reached a load of 68 with under 1 GB
 free. They are not optional.
 
-- One `llama-server` at a time, and one agent owns it. Check with `pgrep -fl llama-server` before starting one.
+- One `llama-server` at a time, and one agent owns it. Check before starting one (`tasklist | grep -i llama` on
+  Windows, `pgrep -fl llama-server` on macOS).
 - Anything that tests plumbing uses a scripted engine: `clients/mobile/test-support/engine-stub.mjs` and
   `clients/core-ts/test/fixtures/model-stub.ts` answer the OpenAI-compatible API with valid decisions and can stall or
   fail on request.
 - Test model quality with the bench (5 minutes) before any live run (50 minutes or more).
-- At most two full acceptance runs for playkit version 2. None has completed. After the second, stop and report.
-- The model (1.1 GB) and the pinned `llama-server` are cached in `~/Library/Caches/ajwf-player`. Do not delete them.
-  Pins and hashes are in `clients/desktop/internal/engine/pins.go`.
+- At most two full acceptance runs for playkit version 2. One is done (above). After the second, stop and report.
+- The model (1.1 GB) and the pinned `llama-server` are cached in the OS cache directory, `ajwf-player` folder
+  (`%LOCALAPPDATA%\ajwf-player` on Windows, `~/Library/Caches/ajwf-player` on macOS). Do not delete them. Pins
+  and hashes are in `clients/desktop/internal/engine/pins.go`.
+- An acceptance run needs a claimed character: start the server with `DEV_LOGIN=1`, `POST /api/owner/dev-login`
+  (header `Origin` = the server, JSON body) to get a session cookie, then `POST /api/owner/claim/<token>` with it;
+  the token is the end of `claimUrl` in the character's `character.json`. Use a separate `--data-dir` and
+  `--secrets file`.
 
 ### Security rules of the clients
 
@@ -200,12 +190,16 @@ free. They are not optional.
 
 ## Environment (read before running anything)
 
-- macOS, 8 GB of RAM, disk space is tight. Node 22 through nvm; the default shell Node is v20, so prefix commands with
-  `export PATH="$HOME/.nvm/versions/node/v22.22.2/bin:$PATH" &&`. Go 1.26.
+- The last sessions ran on two machines. Now: **Windows 11**, i9-10900, 32 GB, an RTX 3060 (unused: the built-in
+  engine is the CPU build), Git Bash and PowerShell, Node 22 and Go 1.26 on the PATH; `python3` is Windows Python,
+  so give it `C:/...` paths (`cygpath -m`). Before: macOS, 8 GB, Node 22 through nvm (prefix commands with
+  `export PATH="$HOME/.nvm/versions/node/v22.22.2/bin:$PATH" &&`); the Docker containers and the demo on 8720 below
+  are on that machine.
 - **Ports:** game server **8710**, web **5710**. Ports 8080 and 5173/5174 belong to Docker containers of another
   project of the owner: do not use them and do not stop those containers. A demo for the owner may be running on 8720
   (server) and 5710 (Vite); leave it unless asked.
-- Stop servers by PID only (`lsof -ti :8710`, then `kill <pid>`). Never kill every `node` process: another project
+- Stop servers by PID only (`lsof -ti :8710` then `kill <pid>`; on Windows `netstat -ano | grep :8710` then
+  `Stop-Process -Id <pid>`: stopping the shell that ran `npx tsx` leaves the node process listening). Never kill every `node` process: another project
   runs on this machine. zsh does not split an unquoted variable holding several PIDs; loop over them.
 - Without `DATABASE_URL` the server uses an in-memory store, so `pnpm dev` works on a clean machine. With Postgres:
   `docker compose up -d postgres`, credentials in `.env.example`.
