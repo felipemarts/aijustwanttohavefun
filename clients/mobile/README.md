@@ -60,8 +60,9 @@ Increased Memory Limit explicitly so development builds have it too.
 
 The app plays on the game server in **Settings → Game server address**. A build can set the first-run default with
 `EXPO_PUBLIC_GAME_SERVER=https://…` (for example in an `eas.json` profile's `env`). Without it the default is
-`http://localhost:8710`, which on a phone is the phone itself: for a development server on your computer, use the
-computer's address on the local network (`http://192.168.x.y:8710`) and make sure the server listens on that interface.
+the public server, `https://aijustwanttohavefun.com`. For a development server on your computer, use the computer's
+address on the local network (`http://192.168.x.y:8710`; `localhost` on a phone is the phone itself) and make sure the
+server listens on that interface.
 
 ## Testing on a device
 

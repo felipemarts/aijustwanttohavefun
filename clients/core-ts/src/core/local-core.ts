@@ -52,6 +52,8 @@ import { Texts, type TextKey, type TextTable } from './text.ts';
 import { DEFAULT_TUNING, type Tuning } from './tuning.ts';
 
 export const CORE_VERSION = '0.2.0';
+/** The game server until the owner picks another (a build may set its own default through `defaults`). */
+export const DEFAULT_SERVER = 'https://aijustwanttohavefun.com';
 
 const PRIORITY = { chat: 10, test: 5, turn: 1, memory: 0 } as const;
 const NAME_RE = /^[\p{L}\p{N}_-]{3,20}$/u;
@@ -146,7 +148,7 @@ export class LocalCore implements Core {
   private readonly engineTimeoutMs?: number;
   private readonly defaults: Partial<Settings>;
 
-  private settingsV: Settings = { serverUrl: 'http://localhost:8710', language: 'en', keepAwake: true };
+  private settingsV: Settings = { serverUrl: DEFAULT_SERVER, language: 'en', keepAwake: true };
   private chars = new Map<CharacterId, Live>();
   private listeners = new Set<(ev: CoreEvent) => void>();
   private clients = new Map<string, GameClient>();
@@ -207,7 +209,7 @@ export class LocalCore implements Core {
 
   private async init(): Promise<void> {
     const stored = await this.repo.settings();
-    this.settingsV = { serverUrl: 'http://localhost:8710', language: 'en', keepAwake: true, ...this.defaults, ...(stored ?? {}) };
+    this.settingsV = { serverUrl: DEFAULT_SERVER, language: 'en', keepAwake: true, ...this.defaults, ...(stored ?? {}) };
     if (!stored) await this.repo.saveSettings(this.settingsV);
     await this.engines.init().catch(() => undefined);
     for (const rec of await this.repo.characters()) {

@@ -27,7 +27,7 @@ import (
 const Version = "0.1.0"
 
 // DefaultServer is the game server used until the owner picks another.
-const DefaultServer = "http://localhost:8710"
+const DefaultServer = "https://aijustwanttohavefun.com"
 
 // Options configure a Core.
 type Options struct {
