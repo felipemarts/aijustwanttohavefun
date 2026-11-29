@@ -522,7 +522,8 @@ A 1.7B model picks suicidal or pointless actions when it can. In v2 it cannot: t
   `GET /api/public/rooms/<id>` and apply `observeProbe(world, id, body)`: `world.danger[id]` becomes at least 0 and
   at least every `monsters[].lvl`; each monster id not yet placed gets `world.monsters[m] = id`; each `npcs[]` id gets
   `world.npcs[n] = id`. The room is not marked visited.
-- `observe` (5.3) also sets `world.danger[room]` to at least 0 and at least each listed monster's `lvl`.
+- `observe` (5.3) also sets `world.danger[room]` to at least 0 and at least each listed monster's `lvl`, and
+  `world.names[room]` to the room's `name` when it has one.
 - **Track** (10.4) runs after every turn (and once at session start with the `/look` chat lines, action `look`).
 - `buildTurn` may return `end`: `recover` (low HP, nothing safe to do: end the session and wait
   `planner.recoverWaitSeconds` or the pace's gap, the longer) or `none` (empty menu: end the session).
@@ -601,7 +602,8 @@ Labels and names in labels use `plain(name, nameText)`. `way(dirs)` is `""` for 
 
 ### 10.4 Track (memory upkeep after a turn)
 
-`track(memory, {before, after, action, params, ok, chat, self})`, with `before` and `after` the merged observations:
+`track(memory, {before, after, action, params, ok, chat, self, lost, code})`, with `before` and `after` the merged
+observations and `code` the game's error code of a refused action:
 1. When `after.room.id` is not empty and differs from `before.room.id`: append it to `visits` (keep the newest
    `planner.visitWindow`, 12).
 2. When `after.you` has `fallen` and `before.you` had not: append `{room: after.room.id, level: after.you.lvl,
@@ -611,18 +613,30 @@ Labels and names in labels use `plain(name, nameText)`. `way(dirs)` is `""` for 
    `speech.unanswered` += 1, `speech.quiet` = 0, `addressed` dropped.
 5. For each heard chat line whose `from` is not `self` (case-insensitive): `speech.unanswered` = 0; when its kind is
    `whisper` or `party_say`, or its text lower-cased contains `self` lower-cased: `addressed` = `{from, kind, text, age: 0}`.
+6. For an action other than `look` (with the stuck counters of 10.7): every `blocked` entry's `age` += 1; entries
+   older than `planner.blockedTurns` (100) are dropped, and so is the entry for `{room: before.room.id, dir:
+   params.dir}` when the action is `move`. Then, when the action is `move`, not `ok`, and `code` is in
+   `planner.blockedCodes` (`NOT_AVAILABLE_HERE`: a gate, such as a bridge still to be built), `{room:
+   before.room.id, dir: params.dir, age: 0}` is appended. Gates are not on the public map, so the character learns
+   them by bumping into them once.
 
 ### 10.5 Navigation and the next step
 
-- **Exits** of a room: the current observation's for the current room; else `world.rooms`; else the map.
+- **Exits** of a room: the current observation's for the current room; else `world.rooms`; else the map; without
+  those in `memory.blocked` for that room (10.4). The owner's "go somewhere" moves skip them too.
 - **Unsafe** room: `world.danger[room]` > `you.lvl` + `limits.monsterLevelGap`, or a `deaths` entry for that room
   with `level` >= `you.lvl`.
 - **Route** to a room: none when it is the current room, empty, or unsafe; else breadth-first from the current room
   over exits in order, never entering an unsafe room; the first route found.
 - **Frontier**: breadth-first like a route, also never entering a room that appears `visitMax` (3) times or more in
   `visits`; the first room reached that is not in `world.rooms` (never visited), with its route.
-- **placeIn(text)**: among the map's rooms in map order, those whose id words (`words(id)`) all appear in `words(text)`;
-  the one with the most words wins, the first on a tie (the current room included).
+- **placeIn(text)**: among the map's rooms in map order, those whose id words (`words(id)`) all appear in `words(text)`,
+  or whose name in `world.names` (the game's room name, in the character's language) does: all of `words(name)`
+  appear, or the lower-cased name is a substring of the lower-cased text and has at least 4 characters (for
+  languages written without spaces). A room scores its best match's word count; the highest score wins, the first
+  on a tie (the current room included).
+- **nearest(flag)**: the room of the map whose flags contain `flag` with the shortest route, the current room first,
+  map order on a tie.
 - **goTo(room, then)**: the route; option `move{dir:[first]}` labelled `next step`, text `go to <room>` + way + then.
 
 `next` (the first that applies; text without a concrete option yields only the `Next step:` line):
@@ -643,6 +657,16 @@ Labels and names in labels use `plain(name, nameText)`. `way(dirs)` is `""` for 
      else *elsewhere*("", `gather <target>`);
    - `equip`: `equip{item:[target]}`;
    - `shop_buy` with shops here: `shop_buy{npc: shops, item:[target]}`;
+   - `friend`, `party`, `trade`: with other agents in the room (`room.agents` names other than the character's):
+     `friend_request{agent}`, `party_invite{agent}` or `trade_offer{to}` fixed to them ("next step: <action>
+     someone here"), text `<action> with <names>` + tag; else *meet*: goTo(nearest(`restFlag`), `, where people
+     gather, then <action> someone` + tag); in that room already, the fallback ("next step: wait here for someone
+     to <action> someone with"), text `nobody here yet: wait in <room> for someone to come by, then <action>
+     someone` + tag;
+   - `board_post`: the room's flags contain `planner.boardFlag` (`board`): `board_post` ("next step: post on the
+     notice board"), text `board_post on the notice board here` + tag; else goTo(nearest(`boardFlag`), `, then
+     board_post on its notice board` + tag);
+   - `journal`: `journal` ("next step: write in your journal"), text `journal: write what you did today` + tag;
    - otherwise the step hint text (as 5.5) + tag, no option.
    *elsewhere*(known, then): known room, else `placeIn(told text of this quest)`; when it is a room other than here
    and goTo works: that. When it is the current room (and the step is not `talk`): stay: `attack{target:
@@ -685,7 +709,7 @@ v1 is the state of this folder before `version` 2.0.0 (it already had `alwaysOff
 
 - `playkit.json`: `version` 2.0.0; new section `planner` (`menuSize`, `ownerMenuSize`, `fleeBelow`, `recoverBelow`,
   `potionBelow`, `recoverWaitSeconds`, `healingItems`, `healSkills`, `restFlag`, `visitWindow`, `visitMax`,
-  `deaths`, `safeAccepts`, `fallback`) and section `speech` (`actions`, `remember`, `similar`, `opener`, `maxUnanswered`,
+  `deaths`, `safeAccepts`, `fallback`, `blockedCodes`, `blockedTurns`, `boardFlag`) and section `speech` (`actions`, `remember`, `similar`, `opener`, `maxUnanswered`,
   `quietTurns`, `addressedTurns`, `promptAfter`, `examples` per language, `politeMarkers`).
 - Rules: the planner (10.2) replaces the legal menu by a curated one, with the modes fallen, survive (low HP or an
   outclassed opponent), fight, recover and normal; `buildTurn` returns `mode` and `end`; menu entries carry `label`
@@ -694,9 +718,11 @@ v1 is the state of this folder before `version` 2.0.0 (it already had `alwaysOff
   quiet-say slot come first and prefix the Next step text; every speech label ends with the voice (rotating tone
   example, or `as your persona speaks` for a polite persona); `track` (10.4); speech gating, reply option and
   similarity and opener refusals against recent lines and the tone examples (10.3); navigation over the public map with danger,
-  deaths and visit limits (10.5); `observeProbe`, `toProbe`, `parseWorldMap`, `words`; `observe` records danger.
+  deaths and visit limits (10.5); `observeProbe`, `toProbe`, `parseWorldMap`, `words`; `observe` records danger and room names; gated exits
+  learnt in `track` and kept off routes; `placeIn` also by remembered room names; next steps for `friend`, `party`,
+  `trade`, `board_post` and `journal`.
 - Memory gains `visits`, `deaths`, `said`, `speech {unanswered, quiet}`, `addressed {from, kind, text, age}`,
-  `outcomes`, `noProgress`, `lost`, and `world.danger`. Turn input gains `map`. `playkit.json` gains `stuck` and
+  `outcomes`, `noProgress`, `lost`, `blocked`, `world.danger` and `world.names`. Turn input gains `map`. `playkit.json` gains `stuck` and
   `engine` (10.8). `thought` and `note` are clipped with `clipWords`.
 - Templates: `system.txt` gains the two voice lines (10.6); its `thought`/`note` line asks for them in
   `{{language_name}}` and no longer says "without your name" (the core strips a leading own name instead). Its answer line shows `"thought": "<in {{language_name}}>"`. `turn.txt`: the `next` placeholder now holds the

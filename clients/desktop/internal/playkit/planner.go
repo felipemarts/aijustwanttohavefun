@@ -28,6 +28,9 @@ type PlannerConfig struct {
 	Deaths             int      `json:"deaths"`
 	SafeAccepts        []string `json:"safeAccepts"`
 	Fallback           string   `json:"fallback"`
+	BlockedCodes       []string `json:"blockedCodes"`
+	BlockedTurns       int      `json:"blockedTurns"`
+	BoardFlag          string   `json:"boardFlag"`
 }
 
 // SpeechConfig mirrors playkit.json "speech".
@@ -173,21 +176,34 @@ func (k *Kit) newNav(obs jv.Value, mem *Memory, m *WorldMap) *nav {
 // exits of a room: the current observation for the current room, else what the character saw there, else the
 // public map.
 func (n *nav) exits(room string) [][2]string {
+	var all [][2]string
 	if room == n.here {
 		ex, _ := jvRoom(n.obs).Get("exits")
-		var out [][2]string
 		for _, e := range ex.O {
-			out = append(out, [2]string{e.Key, e.Val.Text()})
+			all = append(all, [2]string{e.Key, e.Val.Text()})
 		}
-		return out
+	} else if e, ok := n.w.Rooms[room]; ok {
+		all = e
+	} else if n.m != nil {
+		all = n.m.Rooms[room].Exits
 	}
-	if e, ok := n.w.Rooms[room]; ok {
-		return e
+	var out [][2]string
+	for _, e := range all {
+		if !n.blocked(room, e[0]) {
+			out = append(out, e)
+		}
 	}
-	if n.m != nil {
-		return n.m.Rooms[room].Exits
+	return out
+}
+
+// blocked: the game refused this exit recently (a gate; memory.blocked).
+func (n *nav) blocked(room, dir string) bool {
+	for _, b := range n.mem.Blocked {
+		if b.Room == room && b.Dir == dir {
+			return true
+		}
 	}
-	return nil
+	return false
 }
 
 // Unsafe: a room whose known monsters are more than monsterLevelGap above the character, or where it died at its
@@ -293,22 +309,38 @@ func Words(s string) []string {
 }
 
 // placeIn finds the room a text names: among the map's rooms (map order), those whose id words (split on `.` and
-// `_`) all appear in the text; the one with the most words wins, the first on a tie (the current room included).
-// "" when none.
+// `_`) all appear in the text, or whose remembered name (world.names, in the character's language) does: all its
+// words, or the whole name as a substring of at least 4 letters (for languages written without spaces). The match
+// with the most words wins, the first on a tie (the current room included). "" when none.
 func (n *nav) placeIn(text string) string {
 	words := map[string]bool{}
 	for _, w := range Words(text) {
 		words[w] = true
 	}
+	all := func(parts []string) int {
+		for _, p := range parts {
+			if !words[p] {
+				return 0
+			}
+		}
+		return len(parts)
+	}
+	low := strings.ToLower(text)
 	best, score := "", 0
 	for _, id := range n.order {
-		parts := Words(id)
-		ok := len(parts) > 0
-		for _, p := range parts {
-			ok = ok && words[p]
+		s := all(Words(id))
+		if name, ok := n.w.Names[id]; ok {
+			nw := Words(name)
+			ns := all(nw)
+			if ns == 0 && len([]rune(name)) >= 4 && strings.Contains(low, strings.ToLower(name)) {
+				ns = len(nw)
+			}
+			if ns > s {
+				s = ns
+			}
 		}
-		if ok && len(parts) > score {
-			best, score = id, len(parts)
+		if s > score {
+			best, score = id, s
 		}
 	}
 	return best
@@ -640,6 +672,29 @@ func (p *planner) next() (MenuAction, bool, string) {
 					o, ok := p.fix("shop_buy", [][2]any{{"npc", shops}, {"item", []string{target}}}, "next step: buy "+target)
 					return o, ok, "shop_buy " + target + tag
 				}
+			case "friend", "party", "trade":
+				action, param := socialStep[do][0], socialStep[do][1]
+				if others := p.others(); len(others) > 0 {
+					if o, ok := p.fix(action, [][2]any{{param, others}}, "next step: "+action+" someone here"); ok {
+						return o, ok, action + " with " + joinList(others) + tag
+					}
+				}
+				return p.meet(action+" someone", tag)
+			case "board_post":
+				if p.roomHas(p.k.Planner.BoardFlag) {
+					if o, ok := p.fix("board_post", nil, "next step: post on the notice board"); ok {
+						return o, ok, "board_post on the notice board here" + tag
+					}
+				}
+				if room := p.nearestFlag(p.k.Planner.BoardFlag); room != "" && room != n.here {
+					if o, ok, text := p.goTowards(room, ", then board_post on its notice board"+tag); ok {
+						return o, ok, text
+					}
+				}
+			case "journal":
+				if o, ok := p.fix("journal", nil, "next step: write in your journal"); ok {
+					return o, ok, "journal: write what you did today" + tag
+				}
 			}
 			tpl, ok := p.k.StepHints[do]
 			if !ok {
@@ -794,7 +849,7 @@ func (k *Kit) BuildPlan(base Menu, in TurnInput) Plan {
 				var safe []string
 				exits, _ := jvRoom(obs).Get("exits")
 				for _, e := range exits.O {
-					if !p.nav.Unsafe(e.Val.Text()) {
+					if !p.nav.Unsafe(e.Val.Text()) && !p.nav.blocked(p.nav.here, e.Key) {
 						safe = append(safe, e.Key)
 					}
 				}
@@ -816,6 +871,44 @@ func (k *Kit) BuildPlan(base Menu, in TurnInput) Plan {
 		}
 	}
 	return Plan{Mode: "normal", Menu: p.opts, Next: nextText, Lost: p.lost}
+}
+
+// roomHas: the current room's flags include flag.
+func (p *planner) roomHas(flag string) bool {
+	flags, _ := jvRoom(p.obs).Get("flags")
+	return contains(strList(flags), flag)
+}
+
+// socialStep: the action and its target param for each social quest step.
+var socialStep = map[string][2]string{"friend": {"friend_request", "agent"}, "party": {"party_invite", "agent"}, "trade": {"trade_offer", "to"}}
+
+// others are the names of the other agents in the room, as the game lists them.
+func (p *planner) others() []string {
+	agents, _ := jvRoom(p.obs).Get("agents")
+	var out []string
+	for _, a := range agents.A {
+		if n := str(a, "name"); n != "" && !strings.EqualFold(n, p.in.Character.Name) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// meet: a social step with nobody here. Go to the nearest restFlag room (the tavern, where people gather), or wait
+// there for someone to come by.
+func (p *planner) meet(what, tag string) (MenuAction, bool, string) {
+	room := p.restRoom()
+	if room == "" {
+		return MenuAction{}, false, what + tag
+	}
+	if room == p.nav.here {
+		o, ok := p.fix(p.k.Planner.Fallback, nil, "next step: wait here for someone to "+what+" with")
+		return o, ok, "nobody here yet: wait in " + room + " for someone to come by, then " + what + tag
+	}
+	if o, ok, text := p.goTowards(room, ", where people gather, then "+what+tag); ok {
+		return o, ok, text
+	}
+	return MenuAction{}, false, what + tag
 }
 
 func (p *planner) names() string {
@@ -842,13 +935,17 @@ func (p *planner) outclassed(fight string) bool {
 }
 
 // restRoom is the nearest room (by route) whose public flags include restFlag.
-func (p *planner) restRoom() string {
+func (p *planner) restRoom() string { return p.nearestFlag(p.k.Planner.RestFlag) }
+
+// nearestFlag is the nearest room (by route length, map order on a tie; the current room first) whose public flags
+// include flag. "" when none can be reached.
+func (p *planner) nearestFlag(flag string) string {
 	if p.nav.m == nil {
 		return ""
 	}
 	best, bestLen := "", -1
 	for _, id := range p.nav.m.Order {
-		if !contains(p.nav.m.Rooms[id].Flags, p.k.Planner.RestFlag) {
+		if !contains(p.nav.m.Rooms[id].Flags, flag) {
 			continue
 		}
 		if id == p.nav.here {
@@ -903,7 +1000,8 @@ type Update struct {
 	OK            bool
 	Chat          []ChatLine // lines heard with the response
 	Self          string
-	Lost          bool // the planner was lost this turn (Turn.Lost)
+	Lost          bool   // the planner was lost this turn (Turn.Lost)
+	Code          string // the game's error code when the action was refused
 }
 
 // Track keeps the v2 memory (README 10.4): visits, deaths, speech, who addressed the character.
@@ -958,6 +1056,20 @@ func (k *Kit) Track(m *Memory, u Update) {
 		} else {
 			m.Lost = 0
 		}
+		// Gates: an exit refused with a blockedCodes code stays off routes for blockedTurns turns, or until a move
+		// through it succeeds.
+		var kept []Blocked
+		from, dir := str(before, "id"), str(u.Params, "dir")
+		for _, b := range m.Blocked {
+			b.Age++
+			if b.Age <= pl.BlockedTurns && !(u.Action == "move" && b.Room == from && b.Dir == dir) {
+				kept = append(kept, b)
+			}
+		}
+		if u.Action == "move" && !u.OK && from != "" && dir != "" && contains(pl.BlockedCodes, u.Code) {
+			kept = append(kept, Blocked{Room: from, Dir: dir})
+		}
+		m.Blocked = kept
 	}
 	m.Speech.Quiet++
 	if m.Addressed != nil {

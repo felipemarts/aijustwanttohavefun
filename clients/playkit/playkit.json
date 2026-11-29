@@ -111,7 +111,10 @@
     "visitMax": 3,
     "deaths": 10,
     "safeAccepts": ["party_accept", "friend_accept"],
-    "fallback": "quest_list"
+    "fallback": "quest_list",
+    "blockedCodes": ["NOT_AVAILABLE_HERE"],
+    "blockedTurns": 100,
+    "boardFlag": "board"
   },
   "stuck": { "window": 6, "refused": 4, "noProgressTurns": 20, "lostTurns": 5, "progressActions": ["quest_accept", "quest_turn_in"] },
   "engine": { "timeoutBaseSeconds": 60, "floorTokensPerSecond": 2, "backoffSeconds": 30 },

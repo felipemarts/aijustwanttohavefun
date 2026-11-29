@@ -70,6 +70,15 @@ type Memory struct {
 	Outcomes   []bool `json:"outcomes,omitempty"`
 	NoProgress int    `json:"noProgress"`
 	Lost       int    `json:"lost"`
+	// Blocked: exits the game refused with a planner.blockedCodes code (a gate), kept off routes for blockedTurns.
+	Blocked []Blocked `json:"blocked,omitempty"`
+}
+
+// Blocked is an exit the game refused: Age counts the turns since.
+type Blocked struct {
+	Room string `json:"room"`
+	Dir  string `json:"dir"`
+	Age  int    `json:"age"`
 }
 
 // QuestTold is the narration of an accepted quest.

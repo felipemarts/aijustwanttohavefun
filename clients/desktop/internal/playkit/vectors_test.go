@@ -392,6 +392,8 @@ func TestMemoryVectors(t *testing.T) {
 			u.Self = self.S
 			lost, _ := uv.Get("lost")
 			u.Lost = lost.B
+			code, _ := uv.Get("code")
+			u.Code = code.S
 			k.Track(&m, u)
 			check(t, c, jv.Obj("memory", memoryValue(m)), name.S)
 		case "stuck":

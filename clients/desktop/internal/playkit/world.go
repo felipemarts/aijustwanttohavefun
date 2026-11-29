@@ -12,6 +12,8 @@ type World struct {
 	Monsters map[string]string      `json:"monsters,omitempty"`
 	// Danger (v2): the highest monster level seen in each room (by visiting it or probing it).
 	Danger map[string]int `json:"danger,omitempty"`
+	// Names: each visited room's name as the game gave it, in the character's language (quest texts name rooms so).
+	Names map[string]string `json:"names,omitempty"`
 }
 
 // Observe records an observation's room (README, "Memory"): its exits replace what was known of it (a new room is
@@ -36,6 +38,12 @@ func (k *Kit) Observe(w *World, obs jv.Value) {
 	}
 	if _, ok := w.Danger[id]; !ok {
 		w.Danger[id] = 0
+	}
+	if name := str(room, "name"); name != "" {
+		if w.Names == nil {
+			w.Names = map[string]string{}
+		}
+		w.Names[id] = name
 	}
 	if _, known := w.Rooms[id]; known || len(w.Rooms) < k.Lim("worldRooms") {
 		exits, _ := room.Get("exits")

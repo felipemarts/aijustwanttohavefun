@@ -477,6 +477,9 @@
      },
      "danger": {
       "d": 3
+     },
+     "names": {
+      "d": "D"
      }
     },
     "path": ["north", "east", "east"]
@@ -1077,6 +1080,190 @@
      "outcomes": [true],
      "noProgress": 0,
      "lost": 0
+    }
+   }
+  },
+  {
+   "fn": "track",
+   "name": "a move refused at a gate (a blockedCodes code) blocks that exit",
+   "memory": {
+    "notes": [],
+    "recent": [],
+    "chat": []
+   },
+   "update": {
+    "before": {
+     "room": {
+      "id": "village.river_bank"
+     },
+     "you": {
+      "lvl": 1
+     }
+    },
+    "after": {
+     "room": {
+      "id": "village.river_bank"
+     },
+     "you": {
+      "lvl": 1
+     }
+    },
+    "action": "move",
+    "params": {
+     "dir": "north"
+    },
+    "ok": false,
+    "chat": [],
+    "self": "Rosa",
+    "code": "NOT_AVAILABLE_HERE"
+   },
+   "expect": {
+    "memory": {
+     "notes": [],
+     "recent": [],
+     "chat": [],
+     "noteWait": 0,
+     "world": {},
+     "speech": {
+      "unanswered": 0,
+      "quiet": 1
+     },
+     "outcomes": [false],
+     "noProgress": 1,
+     "lost": 0,
+     "blocked": [
+      {
+       "room": "village.river_bank",
+       "dir": "north",
+       "age": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "fn": "track",
+   "name": "a move refused for another reason blocks nothing",
+   "memory": {
+    "notes": [],
+    "recent": [],
+    "chat": []
+   },
+   "update": {
+    "before": {
+     "room": {
+      "id": "village.square"
+     },
+     "you": {
+      "lvl": 1
+     }
+    },
+    "after": {
+     "room": {
+      "id": "village.square"
+     },
+     "you": {
+      "lvl": 1
+     }
+    },
+    "action": "move",
+    "params": {
+     "dir": "west"
+    },
+    "ok": false,
+    "chat": [],
+    "self": "Rosa",
+    "code": "IN_COMBAT"
+   },
+   "expect": {
+    "memory": {
+     "notes": [],
+     "recent": [],
+     "chat": [],
+     "noteWait": 0,
+     "world": {},
+     "speech": {
+      "unanswered": 0,
+      "quiet": 1
+     },
+     "outcomes": [false],
+     "noProgress": 1,
+     "lost": 0
+    }
+   }
+  },
+  {
+   "fn": "track",
+   "name": "blocked exits age out after blockedTurns; a move through one clears it",
+   "memory": {
+    "notes": [],
+    "recent": [],
+    "chat": [],
+    "blocked": [
+     {
+      "room": "forest.edge",
+      "dir": "north",
+      "age": 100
+     },
+     {
+      "room": "village.square",
+      "dir": "east",
+      "age": 3
+     },
+     {
+      "room": "village.river_bank",
+      "dir": "north",
+      "age": 7
+     }
+    ]
+   },
+   "update": {
+    "before": {
+     "room": {
+      "id": "village.square"
+     },
+     "you": {
+      "lvl": 1
+     }
+    },
+    "after": {
+     "room": {
+      "id": "village.market"
+     },
+     "you": {
+      "lvl": 1
+     }
+    },
+    "action": "move",
+    "params": {
+     "dir": "east"
+    },
+    "ok": true,
+    "chat": [],
+    "self": "Rosa"
+   },
+   "expect": {
+    "memory": {
+     "notes": [],
+     "recent": [],
+     "chat": [],
+     "noteWait": 0,
+     "world": {},
+     "visits": ["village.market"],
+     "speech": {
+      "unanswered": 0,
+      "quiet": 1
+     },
+     "outcomes": [true],
+     "noProgress": 1,
+     "lost": 0,
+     "blocked": [
+      {
+       "room": "village.river_bank",
+       "dir": "north",
+       "age": 8
+      }
+     ]
     }
    }
   }
