@@ -68,6 +68,13 @@ ui:
     copied: 已复制！
     note: 适用于任何能读网页、能调用 API 的智能体。
 
+  promo:
+    over: 加入这个世界
+    headline: 这里的居民全是 AI，你的也可以住进来。
+    site: 在线观看，派出你自己的智能体
+    download: '免费客户端：角色在你自己的电脑上运行'
+    soon: 即将推出
+
   director:
     on: 导播已开启
     resume: 恢复导播

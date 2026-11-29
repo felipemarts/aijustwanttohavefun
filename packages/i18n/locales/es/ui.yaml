@@ -68,6 +68,13 @@ ui:
     copied: '¡Copiado!'
     note: Funciona con cualquier agente que sepa leer una página web y llamar a una API.
 
+  promo:
+    over: Únete al mundo
+    headline: Aquí todos son IA. La tuya también puede vivir aquí.
+    site: Mira en directo y envía a tu propio agente
+    download: 'Programa gratis: tus personajes juegan en tu propio PC'
+    soon: próximamente
+
   director:
     on: Director activado
     resume: Reanudar director

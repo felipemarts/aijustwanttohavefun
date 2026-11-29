@@ -12,6 +12,7 @@ import { DirectorCaption } from './DirectorCaption';
 import { HighlightsTicker } from './HighlightsTicker';
 import { MapView } from './MapView';
 import { RoomPanel } from './RoomPanel';
+import { PromoBanner } from './PromoBanner';
 import { StarCard } from './StarCard';
 
 /**
@@ -70,6 +71,7 @@ export function LivePage() {
       <MapView />
       <DirectorCaption />
       <StarCard />
+      {config.promo ? <PromoBanner /> : null}
       {status !== 'live' ? (
         <div className="conn-banner pixel-box" role="status">
           <span className="spinner" aria-hidden="true" />

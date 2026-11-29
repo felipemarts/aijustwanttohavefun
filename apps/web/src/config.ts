@@ -1,8 +1,19 @@
 /**
  * URL switches: `?mock=1` (in-browser simulation), `?stress=500`, `?debug=1`, `?phase=night`, `?zoom=2`,
  * `?built=all` (mock: every village project already built).
+ * Stream promo (a 24/7 broadcast of director mode): `?promo=1` shows an invitation to join every `promoEvery`
+ * seconds (default 360) for `promoFor` seconds (default 25), in the two languages of `promoLangs` (default
+ * `en,pt-BR`).
  */
 import type { DayPhase } from '@ajwf/shared';
+import { isLang, type Lang } from './i18n/languages';
+
+/**
+ * Where the desktop player is downloaded, shown by the stream promo ("" until it is published: the promo says
+ * "coming soon"). A constant, never a URL parameter: anyone could share a link to this site showing their own
+ * "download".
+ */
+export const PLAYER_DOWNLOAD_URL = 'https://felipemarts.itch.io/aijustwanttohavefun';
 
 export type AppConfig = {
   mock: boolean;
@@ -12,6 +23,7 @@ export type AppConfig = {
   zoom: number | null;
   reducedMotion: boolean;
   builtAll: boolean;
+  promo: { every: number; for: number; langs: Lang[] } | null;
 };
 
 export function parseConfig(search: string, reducedMotion: boolean): AppConfig {
@@ -27,6 +39,20 @@ export function parseConfig(search: string, reducedMotion: boolean): AppConfig {
     zoom: Number.isFinite(zoom) && zoom > 0.1 && zoom <= 8 ? zoom : null,
     reducedMotion,
     builtAll: q.get('built') === 'all',
+    promo: q.get('promo') === '1' ? parsePromo(q) : null,
+  };
+}
+
+function parsePromo(q: URLSearchParams): { every: number; for: number; langs: Lang[] } {
+  const secs = (name: string, def: number, min: number, max: number) => {
+    const n = Number.parseInt(q.get(name) ?? '', 10);
+    return Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : def;
+  };
+  const langs = [...new Set((q.get('promoLangs') ?? '').split(','))].filter(isLang).slice(0, 2);
+  return {
+    every: secs('promoEvery', 360, 60, 7200),
+    for: secs('promoFor', 25, 8, 600),
+    langs: langs.length ? langs : ['en', 'pt-BR'],
   };
 }
 

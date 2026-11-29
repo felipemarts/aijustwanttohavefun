@@ -116,6 +116,16 @@ class I18nStore {
     this.emit();
   }
 
+  /** A translator for one language whatever the page's (the stream promo shows two at once). */
+  async translatorFor(lang: Lang): Promise<Translator> {
+    let messages = this.cache.get(lang);
+    if (!messages) {
+      messages = await fetchCatalog(lang, this.offline);
+      this.cache.set(lang, messages);
+    }
+    return new Translator(lang, messages, { ...this.fallback, ...(lang === 'en' ? {} : (this.cache.get('en') ?? {})) });
+  }
+
   subscribe = (l: Listener) => {
     this.listeners.add(l);
     return () => this.listeners.delete(l);
