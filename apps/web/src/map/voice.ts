@@ -9,6 +9,7 @@
  */
 import type { AgentPos, SpectatorEvent } from '@ajwf/shared';
 import { useSyncExternalStore } from 'react';
+import { config } from '../config';
 import { i18n } from '../i18n/store';
 import type { Translator } from '../i18n/translator';
 import type { Activity } from '../view/activity';
@@ -388,6 +389,7 @@ function browserEnv(): VoiceEnv {
     directorOn: () => controller.director.enabled && !controller.follow,
     hidden: () => typeof document !== 'undefined' && document.visibilityState === 'hidden',
     activated: () => {
+      if (config.sound) return true;
       const ua =
         typeof navigator !== 'undefined'
           ? (navigator as { userActivation?: { hasBeenActive?: boolean } }).userActivation
@@ -395,6 +397,7 @@ function browserEnv(): VoiceEnv {
       return ua?.hasBeenActive ?? true;
     },
     load: () => {
+      if (config.sound) return true;
       try {
         return localStorage.getItem(STORAGE_KEY) === '1';
       } catch {

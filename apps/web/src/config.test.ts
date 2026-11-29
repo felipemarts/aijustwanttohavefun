@@ -29,3 +29,11 @@ describe('stream promo switches', () => {
     expect(PLAYER_DOWNLOAD_URL).toMatch(/^https:\/\/[a-z0-9-]+\.itch\.io\//);
   });
 });
+
+describe('stream sound switch', () => {
+  it('is off unless ?sound=1', () => {
+    expect(parseConfig('', false).sound).toBe(false);
+    expect(parseConfig('?sound=yes', false).sound).toBe(false);
+    expect(parseConfig('?promo=1&sound=1', false).sound).toBe(true);
+  });
+});

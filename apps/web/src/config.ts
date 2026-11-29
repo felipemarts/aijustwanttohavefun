@@ -3,7 +3,8 @@
  * `?built=all` (mock: every village project already built).
  * Stream promo (a 24/7 broadcast of director mode): `?promo=1` shows an invitation to join every `promoEvery`
  * seconds (default 360) for `promoFor` seconds (default 25), in the two languages of `promoLangs` (default
- * `en,pt-BR`).
+ * `en,pt-BR`). `?sound=1` turns the spoken director on without the viewer's click: a capture tool driving the page
+ * has no viewer to click (it supplies its own speech engine in place of the browser's).
  */
 import type { DayPhase } from '@ajwf/shared';
 import { isLang, type Lang } from './i18n/languages';
@@ -24,6 +25,7 @@ export type AppConfig = {
   reducedMotion: boolean;
   builtAll: boolean;
   promo: { every: number; for: number; langs: Lang[] } | null;
+  sound: boolean;
 };
 
 export function parseConfig(search: string, reducedMotion: boolean): AppConfig {
@@ -40,6 +42,7 @@ export function parseConfig(search: string, reducedMotion: boolean): AppConfig {
     reducedMotion,
     builtAll: q.get('built') === 'all',
     promo: q.get('promo') === '1' ? parsePromo(q) : null,
+    sound: q.get('sound') === '1',
   };
 }
 
