@@ -23,7 +23,11 @@ export type QuestTold = { quest: string; text: string };
  * What the character has seen of the map (README 5.3): each room's exits in the order listed, where each NPC and
  * monster kind was last seen, and (v2) the highest monster level seen or probed in each room.
  */
-export type World = { rooms: Map<string, [string, string][]>; npcs: Map<string, string>; monsters: Map<string, string>; danger: Map<string, number> };
+/** `names`: each visited room's name as the game gave it, in the character's language. */
+export type World = { rooms: Map<string, [string, string][]>; npcs: Map<string, string>; monsters: Map<string, string>; danger: Map<string, number>; names: Map<string, string> };
+
+/** An exit the game refused at a gate; `age` counts the turns since (README 10.4). */
+export type Blocked = { room: string; dir: string; age: number };
 
 /** GET /api/public/world as the planner reads it (README 10.1): rooms in the order received, exits in order. */
 export type WorldMap = { order: string[]; rooms: Map<string, MapRoom> };
@@ -57,6 +61,8 @@ export type Memory = {
   outcomes: boolean[];
   noProgress: number;
   lost: number;
+  /** Exits refused at a gate, kept off routes for planner.blockedTurns (README 10.4). */
+  blocked: Blocked[];
 };
 
 export type TurnInput = {
@@ -82,7 +88,8 @@ export type Message = { role: 'system' | 'user' | 'assistant'; content: string }
 export type Turn = { messages: Message[]; menu: Menu; mode: string; end: string; lost: boolean };
 
 /** What happened in a turn, for `track` (README 10.4): the merged observations before and after the action. */
-export type Update = { before: JV; after: JV; action: string; params: JV; ok: boolean; chat: ChatLine[]; self: string; lost: boolean };
+/** `code`: the game's error code when the action was refused. */
+export type Update = { before: JV; after: JV; action: string; params: JV; ok: boolean; chat: ChatLine[]; self: string; lost: boolean; code?: string };
 
 export type Decision = { thought: string; action: string; params: JV; note: string };
 
@@ -99,9 +106,9 @@ export type ChatInput = {
 };
 
 export function emptyWorld(): World {
-  return { rooms: new Map(), npcs: new Map(), monsters: new Map(), danger: new Map() };
+  return { rooms: new Map(), npcs: new Map(), monsters: new Map(), danger: new Map(), names: new Map() };
 }
 
 export function emptyMemory(): Memory {
-  return { notes: [], recent: [], chat: [], noteWait: 0, world: emptyWorld(), told: [], visits: [], deaths: [], said: [], speech: { unanswered: 0, quiet: 0 }, addressed: null, outcomes: [], noProgress: 0, lost: 0 };
+  return { notes: [], recent: [], chat: [], noteWait: 0, world: emptyWorld(), told: [], visits: [], deaths: [], said: [], speech: { unanswered: 0, quiet: 0 }, addressed: null, outcomes: [], noProgress: 0, lost: 0, blocked: [] };
 }

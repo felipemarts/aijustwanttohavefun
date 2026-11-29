@@ -5,7 +5,7 @@
  */
 import { arr, clone, formatNumber, get, has, isObj, isTrue, members, num, obj, quote, text, write, type JObj, type JV } from './jv.ts';
 import type { Kit } from './kit.ts';
-import { str } from './read.ts';
+import { str, strList } from './read.ts';
 import { findOne, signature, source, type Menu, type MenuAction } from './schema.ts';
 import { joinList, lower, plain, quoted, trimSpace, words } from './text.ts';
 import type { Decision, Memory, TurnInput, Update, World, WorldMap } from './types.ts';
@@ -44,12 +44,18 @@ class Nav {
     this.order = map ? map.order : [];
   }
 
-  /** The current observation's exits for the current room, else what the character saw there, else the public map. */
+  /**
+   * The current observation's exits for the current room, else what the character saw there, else the public map;
+   * without the exits refused at a gate (memory.blocked).
+   */
   exits(room: string): [string, string][] {
-    if (room === this.here) return exitPairs(roomOf(this.obs));
-    const seen = this.w.rooms.get(room);
-    if (seen) return seen;
-    return this.map?.rooms.get(room)?.exits ?? [];
+    const all = room === this.here ? exitPairs(roomOf(this.obs)) : (this.w.rooms.get(room) ?? this.map?.rooms.get(room)?.exits ?? []);
+    return all.filter(([dir]) => !this.blocked(room, dir));
+  }
+
+  /** The game refused this exit recently (a gate; memory.blocked). */
+  blocked(room: string, dir: string): boolean {
+    return this.mem.blocked.some((b) => b.room === room && b.dir === dir);
   }
 
   /** Known monsters more than monsterLevelGap above the character, or a death there at its current level or above. */
@@ -103,18 +109,29 @@ class Nav {
   }
 
   /**
-   * The room a text names: among the map's rooms (map order), those whose id words all appear in the text; the one
-   * with the most words wins, the first on a tie (the current room included). "" when none.
+   * The room a text names: among the map's rooms (map order), those whose id words all appear in the text, or whose
+   * remembered name (world.names, in the character's language) does: all its words, or the whole name as a substring
+   * of at least 4 characters (for languages written without spaces). The match with the most words wins, the first on
+   * a tie (the current room included). "" when none.
    */
   placeIn(t: string): string {
     const have = new Set(words(t));
+    const all = (parts: string[]): number => (parts.every((p) => have.has(p)) ? parts.length : 0);
+    const low = lower(t);
     let best = '';
     let score = 0;
     for (const id of this.order) {
-      const parts = words(id);
-      if (parts.length > 0 && parts.every((p) => have.has(p)) && parts.length > score) {
+      let sc = all(words(id));
+      const name = this.w.names.get(id);
+      if (name !== undefined) {
+        const nw = words(name);
+        let ns = all(nw);
+        if (ns === 0 && [...name].length >= 4 && low.includes(lower(name))) ns = nw.length;
+        if (ns > sc) sc = ns;
+      }
+      if (sc > score) {
         best = id;
-        score = parts.length;
+        score = sc;
       }
     }
     return best;
@@ -369,6 +386,35 @@ class Planner {
             }
             break;
           }
+          case 'friend':
+          case 'party':
+          case 'trade': {
+            const [action, param] = SOCIAL_STEP[doo]!;
+            const others = this.others();
+            if (others.length > 0) {
+              const o = this.fix(action, [[param, others]], `next step: ${action} someone here`);
+              if (o) return { option: o, text: `${action} with ${joinList(others)}${tag}` };
+            }
+            return this.meet(`${action} someone`, tag);
+          }
+          case 'board_post': {
+            const flag = this.kit.config.planner.boardFlag;
+            if (this.roomHas(flag)) {
+              const o = this.fix('board_post', [], 'next step: post on the notice board');
+              if (o) return { option: o, text: `board_post on the notice board here${tag}` };
+            }
+            const room = this.nearestFlag(flag);
+            if (room !== '' && room !== n.here) {
+              const g = this.goTowards(room, `, then board_post on its notice board${tag}`);
+              if (g.option) return g;
+            }
+            break;
+          }
+          case 'journal': {
+            const o = this.fix('journal', [], 'next step: write in your journal');
+            if (o) return { option: o, text: `journal: write what you did today${tag}` };
+            break;
+          }
         }
         const hints = this.kit.config.stepHints;
         const tpl = Object.prototype.hasOwnProperty.call(hints, doo) ? hints[doo]! : `${doo} {target}`;
@@ -425,14 +471,43 @@ class Planner {
     return false;
   }
 
+  /** The current room's flags include flag. */
+  roomHas(flag: string): boolean {
+    return strList(get(roomOf(this.obs), 'flags')).includes(flag);
+  }
+
+  /** The names of the other agents in the room, as the game lists them. */
+  others(): string[] {
+    const self = lower(this.input.character.name);
+    return arr(get(roomOf(this.obs), 'agents'))
+      .map((a) => str(a, 'name'))
+      .filter((x) => x !== '' && lower(x) !== self);
+  }
+
+  /** A social step with nobody here: go to the nearest restFlag room (the tavern, where people gather), or wait there. */
+  meet(what: string, tag: string): Next {
+    const room = this.restRoom();
+    if (room === '') return { option: null, text: what + tag };
+    if (room === this.nav.here) {
+      return { option: this.fix(this.kit.config.planner.fallback, [], `next step: wait here for someone to ${what} with`), text: `nobody here yet: wait in ${room} for someone to come by, then ${what}${tag}` };
+    }
+    const g = this.goTowards(room, `, where people gather, then ${what}${tag}`);
+    return g.option ? g : { option: null, text: what + tag };
+  }
+
   /** The nearest room (by route) whose public flags include restFlag. */
   restRoom(): string {
+    return this.nearestFlag(this.kit.config.planner.restFlag);
+  }
+
+  /** The nearest room (by route length, map order on a tie; the current room first) whose public flags include flag. */
+  nearestFlag(flag: string): string {
     const map = this.nav.map;
     if (!map) return '';
     let best = '';
     let bestLen = -1;
     for (const id of map.order) {
-      if (!(map.rooms.get(id)?.flags ?? []).includes(this.kit.config.planner.restFlag)) continue;
+      if (!(map.rooms.get(id)?.flags ?? []).includes(flag)) continue;
       if (id === this.nav.here) return id;
       const d = this.nav.route(id);
       if (d && (bestLen < 0 || d.length < bestLen)) {
@@ -443,6 +518,9 @@ class Planner {
     return best;
   }
 }
+
+/** The action and its target param for each social quest step. */
+const SOCIAL_STEP: Record<string, [string, string]> = { friend: ['friend_request', 'agent'], party: ['party_invite', 'agent'], trade: ['trade_offer', 'to'] };
 
 /** A copy of a menu entry with a new label, or null. */
 function labelled(a: MenuAction | undefined, label: string): MenuAction | null {
@@ -555,7 +633,7 @@ export function buildPlan(kit: Kit, base: Menu, input: TurnInput): Plan {
     for (const a of base.actions) {
       if (a.name === 'move') {
         const safe = exitPairs(roomOf(obs))
-          .filter(([, room]) => !p.nav.unsafe(room))
+          .filter(([dir, room]) => !p.nav.unsafe(room) && !p.nav.blocked(p.nav.here, dir))
           .map(([dir]) => dir);
         p.add(p.fix('move', [['dir', safe]], 'go somewhere'));
         continue;
@@ -616,6 +694,13 @@ export function track(kit: Kit, m: Memory, u: Update): void {
     }
     m.noProgress = progress ? 0 : m.noProgress + 1;
     m.lost = u.lost ? m.lost + 1 : 0;
+    // Gates: an exit refused with a blockedCodes code stays off routes for blockedTurns turns, or until a move through
+    // it succeeds.
+    const from = str(before, 'id');
+    const dir = str(u.params, 'dir');
+    const kept = m.blocked.map((b) => ({ ...b, age: b.age + 1 })).filter((b) => b.age <= pl.blockedTurns && !(u.action === 'move' && b.room === from && b.dir === dir));
+    if (u.action === 'move' && !u.ok && from !== '' && dir !== '' && pl.blockedCodes.includes(u.code ?? '')) kept.push({ room: from, dir, age: 0 });
+    m.blocked = kept;
   }
   m.speech = { ...m.speech, quiet: m.speech.quiet + 1 };
   if (m.addressed) {

@@ -10,6 +10,8 @@ export function observe(kit: Kit, w: World, obsv: JV): void {
   const id = str(room, 'id');
   if (id === '') return;
   if (!w.danger.has(id)) w.danger.set(id, 0);
+  const name = str(room, 'name');
+  if (name !== '') w.names.set(id, name);
   if (w.rooms.has(id) || w.rooms.size < kit.lim('worldRooms')) {
     w.rooms.set(
       id,

@@ -50,6 +50,7 @@ export function worldFrom(v: JV | undefined): World {
   for (const [k, x] of members(get(v, 'npcs'))) w.npcs.set(k, text(x));
   for (const [k, x] of members(get(v, 'monsters'))) w.monsters.set(k, text(x));
   for (const [k, x] of members(get(v, 'danger'))) w.danger.set(k, Math.trunc(num(x)));
+  for (const [k, x] of members(get(v, 'names'))) w.names.set(k, text(x));
   return w;
 }
 
@@ -69,6 +70,7 @@ export function memoryFrom(v: JV | undefined): Memory {
     outcomes: arr(get(v, 'outcomes')).map((x) => isTrue(x)),
     noProgress: Math.trunc(num(get(v, 'noProgress'))),
     lost: Math.trunc(num(get(v, 'lost'))),
+    blocked: arr(get(v, 'blocked')).map((b) => ({ room: text(get(b, 'room')), dir: text(get(b, 'dir')), age: Math.trunc(num(get(b, 'age'))) })),
   };
 }
 
@@ -93,6 +95,7 @@ export function worldTo(w: World): JObj {
   if (w.npcs.size) out.set('npcs', new Map([...w.npcs.entries()]));
   if (w.monsters.size) out.set('monsters', new Map([...w.monsters.entries()]));
   if (w.danger.size) out.set('danger', new Map([...w.danger.entries()]));
+  if (w.names.size) out.set('names', new Map([...w.names.entries()]));
   return out;
 }
 
@@ -115,6 +118,7 @@ export function memoryTo(m: Memory): JObj {
   if (m.outcomes.length) out.set('outcomes', [...m.outcomes]);
   out.set('noProgress', m.noProgress);
   out.set('lost', m.lost);
+  if (m.blocked.length) out.set('blocked', m.blocked.map((b) => obj(['room', b.room], ['dir', b.dir], ['age', b.age])));
   return out;
 }
 

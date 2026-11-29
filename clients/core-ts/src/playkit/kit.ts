@@ -41,6 +41,9 @@ export type Config = {
     deaths: number;
     safeAccepts: string[];
     fallback: string;
+    blockedCodes: string[];
+    blockedTurns: number;
+    boardFlag: string;
   };
   /** Playkit v2 (README 10.3): when the character talks, and how its lines are kept apart. */
   speech: {

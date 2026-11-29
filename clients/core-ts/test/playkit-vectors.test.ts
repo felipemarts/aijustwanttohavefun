@@ -166,6 +166,7 @@ describe.skipIf(!sameVersion)('playkit golden vectors', () => {
           chat: chatLinesFrom(get(u, 'chat')),
           self: text(get(u, 'self')),
           lost: get(u, 'lost') === true,
+          code: text(get(u, 'code')),
         });
         check(c, obj(['memory', memoryTo(m)]), label);
         break;
