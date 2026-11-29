@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -350,8 +351,16 @@ type Registration struct {
 	ClaimURL string
 }
 
+// AdminTokenEnv names the variable holding the server's ADMIN_TOKEN. Only the server's operator has it: with it set,
+// Register creates the agent already claimed (the house characters of a broadcast). Players never need it.
+const AdminTokenEnv = "AJWF_ADMIN_TOKEN"
+
 // Register creates an agent. The body is sent as given (name, class, language, appearance, options_token).
 func Register(ctx context.Context, base string, body map[string]any) (Registration, jv.Value, error) {
+	admin := os.Getenv(AdminTokenEnv)
+	if admin != "" {
+		body["claimed"] = true
+	}
 	b, _ := json.Marshal(body)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/v1/agents/register", bytes.NewReader(b))
 	if err != nil {
@@ -359,6 +368,9 @@ func Register(ctx context.Context, base string, body map[string]any) (Registrati
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "ajwf-player")
+	if admin != "" {
+		req.Header.Set("X-Admin-Token", admin)
+	}
 	resp, err := plain.Do(req)
 	if err != nil {
 		return Registration{}, jv.Value{}, fmt.Errorf("game server unreachable: %w", errors.Unwrap(err))

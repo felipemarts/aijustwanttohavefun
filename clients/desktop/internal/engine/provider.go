@@ -174,6 +174,10 @@ func (o *OpenAI) complete(ctx context.Context, r Request, level int) (Result, in
 	if o.Extras {
 		body["top_k"] = r.TopK
 		body["repeat_penalty"] = r.RepeatPenalty
+		if !o.LlamaCpp {
+			// LM Studio: a reasoning model would spend the whole token budget thinking and answer nothing.
+			body["reasoning_effort"] = "none"
+		}
 	}
 	if o.LlamaCpp {
 		body["cache_prompt"] = true

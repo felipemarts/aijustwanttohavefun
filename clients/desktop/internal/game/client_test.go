@@ -2,6 +2,7 @@ package game
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -79,5 +80,31 @@ func TestNormalizeServer(t *testing.T) {
 		if _, err := NormalizeServer(bad); err == nil {
 			t.Errorf("%s accepted", bad)
 		}
+	}
+}
+
+func TestRegisterClaimedOnlyWithTheAdminToken(t *testing.T) {
+	var header, body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header = r.Header.Get("X-Admin-Token")
+		b, _ := io.ReadAll(r.Body)
+		body = string(b)
+		_, _ = w.Write([]byte(`{"ok":true,"agent":{"name":"Vinnie","class":"rogue","language":"en"},"api_key":"k","claim_url":"u"}`))
+	}))
+	defer srv.Close()
+	reg := func() {
+		if _, _, err := Register(context.Background(), srv.URL, map[string]any{"name": "Vinnie", "class": "rogue"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv(AdminTokenEnv, "")
+	reg()
+	if header != "" || strings.Contains(body, "claimed") {
+		t.Fatalf("a player's registration asked to be claimed: %q %s", header, body)
+	}
+	t.Setenv(AdminTokenEnv, "operator-token")
+	reg()
+	if header != "operator-token" || !strings.Contains(body, `"claimed":true`) {
+		t.Fatalf("the operator's registration: %q %s", header, body)
 	}
 }
