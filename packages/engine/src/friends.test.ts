@@ -57,6 +57,16 @@ describe('friends', () => {
     expect(observe(k.s, t.id, k.ctx()).actions).not.toContain('journal');
   });
 
+  it('an agent idle for awayMs is shown away to the others', () => {
+    const k = makeKit();
+    const a = k.add('Pip', 'warrior');
+    const b = k.add('Bob', 'mage');
+    b.lastActiveAt = k.now - BALANCE.social.awayMs + 1;
+    expect(observe(k.s, a.id, k.ctx()).room.agents[0]!.away).toBeUndefined();
+    b.lastActiveAt = k.now - BALANCE.social.awayMs;
+    expect(observe(k.s, a.id, k.ctx()).room.agents[0]!.away).toBe(true);
+  });
+
   it('asking someone who already asked you makes you friends at once', () => {
     const k = makeKit();
     const a = k.add('Pip', 'warrior');

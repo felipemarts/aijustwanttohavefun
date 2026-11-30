@@ -76,7 +76,7 @@ function guildOf(k: Kit, leader: AgentState, name: string): string {
 
 /** Same relations in the same order, and the same agents for every relation the cap did not cut. */
 function expectSameAsBefore(k: Kit, viewer: AgentState): void {
-  const now = seenAgents(k.s, viewer);
+  const now = seenAgents(k.s, viewer, k.now);
   const before = seenBefore(k.s, viewer);
   expect(now.others).toBe(before.others);
   expect(now.list.map((x) => x.rel)).toEqual(before.list.map((x) => x.rel));
@@ -114,7 +114,7 @@ describe('seenAgents', () => {
     const set = new CountingSet(k.s.roomAgents.get(ROOM)!);
     k.s.roomAgents.set(ROOM, set);
     const gets = vi.spyOn(k.s.agents, 'get');
-    const seen = seenAgents(k.s, viewer);
+    const seen = seenAgents(k.s, viewer, k.now);
     const touched = gets.mock.calls.length;
     gets.mockRestore();
 
@@ -163,6 +163,6 @@ describe('seenAgents', () => {
   it('an empty room lists nobody', () => {
     const k = makeKit();
     const viewer = k.add('Viewer', 'warrior', { room: ROOM });
-    expect(seenAgents(k.s, viewer)).toEqual({ list: [], others: 0 });
+    expect(seenAgents(k.s, viewer, k.now)).toEqual({ list: [], others: 0 });
   });
 });

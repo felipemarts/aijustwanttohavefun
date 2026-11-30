@@ -41,6 +41,8 @@ export type SeenAgent = {
   rel?: Relation;
   /** Wanted for its infamy: fair game, and a bounty may be on its head. */
   wanted?: true;
+  /** Has not acted for `BALANCE.social.awayMs`: its player is probably not there to answer. */
+  away?: true;
 };
 
 type Relation = 'party' | 'friend' | 'guild' | 'rival';
@@ -120,7 +122,7 @@ export type Observation = {
  * strangers of the room set, and the walk stops once the list is full. The count of the rest is the set's size.
  * Within one kind of relation, agents come in the order of the viewer's list (party join order, friendship order...).
  */
-export function seenAgents(s: WorldState, a: AgentState): { list: SeenAgent[]; others: number } {
+export function seenAgents(s: WorldState, a: AgentState, now: number): { list: SeenAgent[]; others: number } {
   const ids = s.roomAgents.get(a.room);
   if (!ids) return { list: [], others: 0 };
   const total = ids.size - (ids.has(a.id) ? 1 : 0);
@@ -165,6 +167,7 @@ export function seenAgents(s: WorldState, a: AgentState): { list: SeenAgent[]; o
       ...(bond ? { bond } : {}),
       ...(rel ? { rel } : {}),
       ...(b.wanted ? { wanted: true as const } : {}),
+      ...(now - b.lastActiveAt >= BALANCE.social.awayMs ? { away: true as const } : {}),
     };
   });
   return { list, others: total - list.length };
@@ -300,7 +303,7 @@ export function observe(s: WorldState, agentId: string, ctx: { now: number; rng:
   const resources: Record<string, number> = {};
   for (const r of def.resources) resources[r.id] = refreshResource(s, a.room, r.id, ctx.now)?.qty ?? 0;
 
-  const seen = seenAgents(s, a);
+  const seen = seenAgents(s, a, ctx.now);
   const infamy = shownInfamy(a, ctx.now);
   const room: Observation['room'] = {
     id: a.room,

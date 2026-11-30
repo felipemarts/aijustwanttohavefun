@@ -91,7 +91,8 @@ export const BALANCE = {
 
   /** `friendRequestMs`: an unanswered friend request lapses after this long (and stops taking a place in the list). */
   /** `leftHintMs`: an agent that walked out of your room this recently is "gone that way", not just "not here". */
-  social: { maxFriends: 100, maxFriendRequests: 50, maxRivals: 50, friendRequestMs: 3 * DAY, leftHintMs: 30_000 },
+  /** awayMs: an agent idle this long is shown `away` to others (the online window of the public counts). */
+  social: { maxFriends: 100, maxFriendRequests: 50, maxRivals: 50, friendRequestMs: 3 * DAY, leftHintMs: 30_000, awayMs: 15 * MIN },
 
   /** Bond between two agents: a score that rises by doing things together. */
   bond: {
