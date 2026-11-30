@@ -142,7 +142,9 @@ export function civicSeen(s: WorldState, a: AgentState): CivicSeen {
   let canGive = false;
   if (site) {
     const status = projectStatus(s, site);
-    out.project = status === 'done' ? { id: site.id, progress: 1, done: true } : { id: site.id, progress: round2(progressOf(s, site)) };
+    // A locked project is nothing to show yet: it takes no contribution until what it requires is built.
+    if (status === 'done') out.project = { id: site.id, progress: 1, done: true };
+    else if (status === 'available') out.project = { id: site.id, progress: round2(progressOf(s, site)) };
     canGive = status === 'available';
   }
   if (townHall) {
