@@ -290,6 +290,9 @@ func (k *Kit) placeBlock(obs jv.Value) string {
 			if f, _ := a.Get("fallen"); f.Kind == jv.Bool && f.B {
 				attrs = append(attrs, "fallen")
 			}
+			if Away(a) {
+				attrs = append(attrs, "away")
+			}
 			parts = append(parts, Plain(str(a, "name"), nl)+" ("+strings.Join(attrs, ", ")+")")
 		}
 		l := "People here: " + joinList(parts)
@@ -434,6 +437,9 @@ func inRoom(obs jv.Value, list, id string) bool {
 }
 
 func jvRoom(obs jv.Value) jv.Value { r, _ := obs.Get("room"); return r }
+
+// Away: a room agent the game marks idle (its player is probably not there to answer).
+func Away(a jv.Value) bool { v, _ := a.Get("away"); return v.Kind == jv.Bool && v.B }
 
 // NextStep is the "Next step" line: from the tutorial hint when it is offered or ready, else from the first quest
 // ready to turn in, else from the first unfinished step of the first quest that has one (README, "Next step").

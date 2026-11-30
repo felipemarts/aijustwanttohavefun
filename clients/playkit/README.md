@@ -144,7 +144,7 @@ From the merged observation (`actions`, `room`, `pending`), `me`, the character 
 | `exits` | keys of `room.exits` | always |
 | `monsters` | `room.monsters[].id` | always (absent = empty) |
 | `fair_monsters` | `text(you.in_combat)` when not empty, then `room.monsters[].id` whose `lvl` <= `you.lvl` + L(monsterLevelGap) (small models attack anything they see) | always |
-| `agents` | `room.agents[].name` of agents without `fallen: true` | always |
+| `agents` | `room.agents[].name` of agents without `fallen: true` or `away: true` | always |
 | `npcs` | `room.npcs[].id` | always |
 | `shops` | `room.npcs[].id` whose `roles` contain `shop` | always |
 | `resources` | keys of `room.resources`, except those whose value is a number at or below 0 | always |
@@ -215,7 +215,8 @@ sits next to the answer.
 2. When R.exits has members: `Exits: ` + list(`<dir> to <room>`) + `.`
 3. When R.locked has members: `Closed: ` + list(`<dir> (` + plain(reason, 80) + `)`) + `.`
 4. When R.agents is not empty or `R.others` > 0: `People here: ` + list(plain(name, nameText) + ` (` + attrs + `)`)
-   with attrs = `<class> <n(lvl)>`, then `rel` if present, then `fallen` if `fallen: true`, joined `", "`; then
+   with attrs = `<class> <n(lvl)>`, then `rel` if present, then `fallen` if `fallen: true`, then `away` if
+   `away: true`, joined `", "`; then
    ` and <others> more` when others > 0; or `People here: <others> others` when no agent is listed; then `.`
 5. When R.npcs is not empty: `NPCs: ` + list(id + (` (` + list(roles) + `)` when roles is not empty)) + `.`
 6. When R.monsters is not empty: `Monsters: ` + list(id + (` x<n>` when n > 1) + ` (level <n(lvl)>` +
@@ -588,7 +589,7 @@ Labels and names in labels use `plain(name, nameText)`. `way(dirs)` is `""` for 
 
 ### 10.3 Speech
 
-- **Allowed** when the room lists agents, the character is not known to be unclaimed (`me.agent.claimed` false),
+- **Allowed** when the room lists agents not `away`, the character is not known to be unclaimed (`me.agent.claimed` false),
   and `speech.unanswered` < `speech.maxUnanswered` (1) or `speech.quiet` >= `speech.quietTurns` (6).
 - **Reply option** when `memory.addressed` is set: a whisper gets `whisper{to:[from]}`, anything else `say`; label
   `reply to <from> in <language_name>; they said:`; its chat line is `<plain(from, nameText)> (<plain(kind, 20)>): <quoted(text, chatText)>`,
@@ -660,7 +661,8 @@ observations and `code` the game's error code of a refused action:
      else *elsewhere*("", `gather <target>`);
    - `equip`: `equip{item:[target]}`;
    - `shop_buy` with shops here: `shop_buy{npc: shops, item:[target]}`;
-   - `friend`, `party`, `trade`: with other agents in the room (`room.agents` names other than the character's):
+   - `friend`, `party`, `trade`: with other agents in the room (`room.agents` names other than the character's,
+     without `away: true`; the names in the say labels leave them out too):
      `friend_request{agent}` or `party_invite{agent}` fixed to them ("next step: <action> someone here"); for
      `trade`, when `you.gold` >= 1, the token trade: `trade_offer{to}` fixed to them with `give` replaced by
      `{"type":"object","properties":{"gold":{"type":"integer","enum":[1]}},"required":["gold"],"additionalProperties":false}`
@@ -733,7 +735,8 @@ v1 is the state of this folder before `version` 2.0.0 (it already had `alwaysOff
   deaths and visit limits (10.5); `observeProbe`, `toProbe`, `parseWorldMap`, `words`; `observe` records danger and room names; gated exits
   learnt in `track` and kept off routes; `placeIn` also by remembered room names; next steps for `friend`, `party`,
   `trade` (the token trade of 1 gold), `board_post`, `journal` and `contribute` (the token contribution of 1 gold); `trade_accept` offered after the safe accepts;
-  numeric enums shaped without quotes in signatures.
+  numeric enums shaped without quotes in signatures; agents marked `away` are left out of the social targets, the
+  say labels and speech gating, and shown `away` in People here.
 - Memory gains `visits`, `deaths`, `said`, `speech {unanswered, quiet}`, `addressed {from, kind, text, age}`,
   `outcomes`, `noProgress`, `lost`, `blocked`, `world.danger` and `world.names`. Turn input gains `map`. `playkit.json` gains `stuck` and
   `engine` (10.8). `thought` and `note` are clipped with `clipWords`.

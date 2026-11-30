@@ -304,7 +304,7 @@ func Source(from string, obs, me jv.Value) ([]string, bool) {
 	case "agents":
 		as, _ := room.Get("agents")
 		for _, a := range as.A {
-			if f, _ := a.Get("fallen"); f.Kind == jv.Bool && f.B {
+			if f, _ := a.Get("fallen"); (f.Kind == jv.Bool && f.B) || Away(a) {
 				continue
 			}
 			n, _ := a.Get("name")

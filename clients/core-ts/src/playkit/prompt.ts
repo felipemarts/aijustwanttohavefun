@@ -1,7 +1,7 @@
 /** The turn prompt (README 4.1, 5.5; Go: `internal/playkit/prompt.go`). Byte-identical to the Go core's. */
 import { arr, canon, formatNumber, get, has, isObj, isTrue, members, num, text, type JV } from './jv.ts';
 import type { Kit } from './kit.ts';
-import { gauge, numText, str, strList } from './read.ts';
+import { away, gauge, numText, str, strList } from './read.ts';
 import { buildMenu, decisionSchema, paramsText, resting, type Menu, type SchemaDoc } from './schema.ts';
 import { buildPlan } from './planner.ts';
 import { clip, joinList, plain, quoted, render, trimSpace } from './text.ts';
@@ -87,6 +87,7 @@ export function placeBlock(kit: Kit, obsv: JV): string {
       const rel = str(a, 'rel');
       if (rel !== '') attrs.push(rel);
       if (isTrue(get(a, 'fallen'))) attrs.push('fallen');
+      if (away(a)) attrs.push('away');
       return `${plain(str(a, 'name'), nl)} (${attrs.join(', ')})`;
     });
     let p = `People here: ${joinList(parts)}`;

@@ -726,7 +726,13 @@ func (p *planner) next() (MenuAction, bool, string) {
 // speechAllowed: someone else is here, the character is claimed, and it has not been talking to no answer.
 func (p *planner) speechAllowed() bool {
 	agents, _ := jvRoom(p.obs).Get("agents")
-	if len(agents.A) == 0 {
+	present := 0
+	for _, a := range agents.A {
+		if !Away(a) {
+			present++
+		}
+	}
+	if present == 0 {
 		return false
 	}
 	if cl, ok := p.me.Get("agent"); ok {
@@ -964,7 +970,7 @@ func (p *planner) others() []string {
 	agents, _ := jvRoom(p.obs).Get("agents")
 	var out []string
 	for _, a := range agents.A {
-		if n := str(a, "name"); n != "" && !strings.EqualFold(n, p.in.Character.Name) {
+		if n := str(a, "name"); n != "" && !strings.EqualFold(n, p.in.Character.Name) && !Away(a) {
 			out = append(out, n)
 		}
 	}
@@ -992,7 +998,9 @@ func (p *planner) names() string {
 	agents, _ := jvRoom(p.obs).Get("agents")
 	var names []string
 	for _, a := range agents.A {
-		names = append(names, Plain(str(a, "name"), p.k.Lim("nameText")))
+		if !Away(a) {
+			names = append(names, Plain(str(a, "name"), p.k.Lim("nameText")))
+		}
 	}
 	return joinList(names)
 }

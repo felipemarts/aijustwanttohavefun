@@ -5,7 +5,7 @@
  */
 import { arr, clone, formatNumber, get, has, isObj, isTrue, members, num, obj, quote, text, write, type JObj, type JV } from './jv.ts';
 import type { Kit } from './kit.ts';
-import { str, strList } from './read.ts';
+import { away, str, strList } from './read.ts';
 import { findOne, signature, source, type Menu, type MenuAction } from './schema.ts';
 import { joinList, lower, plain, quoted, trimSpace, words } from './text.ts';
 import type { Decision, Memory, TurnInput, Update, World, WorldMap } from './types.ts';
@@ -440,7 +440,7 @@ class Planner {
 
   /** Someone else is here, the character is claimed, and it has not been talking to no answer (README 10.3). */
   speechAllowed(): boolean {
-    if (arr(get(roomOf(this.obs), 'agents')).length === 0) return false;
+    if (!arr(get(roomOf(this.obs), 'agents')).some((a) => !away(a))) return false;
     if (get(get(this.me, 'agent'), 'claimed') === false) return false;
     const sp = this.input.memory.speech;
     const c = this.kit.config.speech;
@@ -472,7 +472,11 @@ class Planner {
 
   /** The names of the agents here, for speech labels. */
   names(): string {
-    return joinList(arr(get(roomOf(this.obs), 'agents')).map((a) => plain(str(a, 'name'), this.kit.lim('nameText'))));
+    return joinList(
+      arr(get(roomOf(this.obs), 'agents'))
+        .filter((a) => !away(a))
+        .map((a) => plain(str(a, 'name'), this.kit.lim('nameText'))),
+    );
   }
 
   /** The monster fought is listed in the room more than monsterLevelGap levels above the character. */
@@ -530,6 +534,7 @@ class Planner {
   others(): string[] {
     const self = lower(this.input.character.name);
     return arr(get(roomOf(this.obs), 'agents'))
+      .filter((a) => !away(a))
       .map((a) => str(a, 'name'))
       .filter((x) => x !== '' && lower(x) !== self);
   }

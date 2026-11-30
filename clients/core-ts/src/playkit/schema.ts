@@ -8,7 +8,7 @@
  */
 import { arr, canon, clone, get, has, isObj, isTrue, members, num, obj, parse, text, type JObj, type JV } from './jv.ts';
 import type { Kit } from './kit.ts';
-import { str, strList } from './read.ts';
+import { away, str, strList } from './read.ts';
 
 export type ActionShape = { name: string; ap: number; signature: string; params: JObj };
 
@@ -107,7 +107,7 @@ export function source(kit: Kit, from: string, obsv: JV, me: JV): string[] | nul
     }
     case 'agents':
       for (const a of arr(get(room, 'agents'))) {
-        if (isTrue(get(a, 'fallen'))) continue;
+        if (isTrue(get(a, 'fallen')) || away(a)) continue;
         add(text(get(a, 'name')));
       }
       break;

@@ -1,5 +1,10 @@
 /** Readers shared by the playkit modules, with Go's semantics for absent or mistyped values. */
-import { arr, formatNumber, get, num, text, type JV } from './jv.ts';
+import { arr, formatNumber, get, isTrue, num, text, type JV } from './jv.ts';
+
+/** A room agent the game marks idle: its player is probably not there to answer (Go: `Away`). */
+export function away(a: JV | undefined): boolean {
+  return isTrue(get(a, 'away'));
+}
 
 /** A member as text: a number formatted, a string as is, anything else "" (Go: `str`). */
 export function str(v: JV | undefined, key: string): string {
