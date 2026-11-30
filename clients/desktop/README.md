@@ -16,7 +16,9 @@ done
 - **Engine.** By default the built-in one: `ajwf-player engine download` (or the interface) fetches the pinned
   llama.cpp build and the LFM3 1.7B Q4_K_M model (about 1.1 GB) into the OS cache directory, checks their SHA-256
   against `internal/engine/pins.go`, and runs `llama-server` on a free loopback port while the program runs.
-  Or: `ajwf-player engine use ollama|lmstudio|openai --url ... [--model ...] [--api-key-env VAR]`.
+  Or: `ajwf-player engine use ollama|lmstudio|openai --url ... [--model ...] [--api-key-env VAR]`. One inference
+  at a time across all characters; `AJWF_ENGINE_PARALLEL=N` (up to 8) lets an external server configured with N
+  parallel slots take N at once.
 - **Data.** Characters, logs, chats and settings live in the OS config directory (`--data-dir` to change), files
   0600. Agent keys go to the OS keychain when it works (`--secrets file` keeps them in a 0600 file instead).
 - **Interface.** `internal/webui/dist/` is embedded; it holds a placeholder page until the Expo web build of

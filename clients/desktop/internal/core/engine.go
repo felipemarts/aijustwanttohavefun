@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -38,12 +40,26 @@ type engineMgr struct {
 	tps      float64
 	starting bool
 
-	// lock: one inference at a time across all characters and chats.
+	// lock: one inference at a time across all characters and chats with the built-in engine (one llama-server
+	// slot); wide: up to ParallelEnv at once with an external server that runs several (LM Studio, say).
 	lock chan struct{}
+	wide chan struct{}
+}
+
+// ParallelEnv names the variable that lets an external engine take that many requests at once (1 to 8, default 1).
+// Only worth setting when the server is configured with as many parallel slots.
+const ParallelEnv = "AJWF_ENGINE_PARALLEL"
+
+func parallelism() int {
+	n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(ParallelEnv)))
+	if err != nil || n < 1 {
+		return 1
+	}
+	return min(n, 8)
 }
 
 func newEngineMgr(c *Core, cacheDir string) *engineMgr {
-	m := &engineMgr{c: c, lock: make(chan struct{}, 1)}
+	m := &engineMgr{c: c, lock: make(chan struct{}, 1), wide: make(chan struct{}, parallelism())}
 	m.builtin = &engine.Builtin{CacheDir: cacheDir, Log: func(s string) { c.logf("engine: %s", s) }}
 	m.choice = engineFile{Kind: "builtin"}
 	_ = c.store.Load("engine.json", &m.choice)
@@ -344,12 +360,18 @@ func (m *engineMgr) infer(ctx context.Context, r engine.Request) (engine.Result,
 	if err != nil {
 		return engine.Result{}, err
 	}
+	m.mu.Lock()
+	sem := m.wide
+	if m.choice.Kind == "builtin" {
+		sem = m.lock
+	}
+	m.mu.Unlock()
 	select {
-	case m.lock <- struct{}{}:
+	case sem <- struct{}{}:
 	case <-ctx.Done():
 		return engine.Result{}, ctx.Err()
 	}
-	defer func() { <-m.lock }()
+	defer func() { <-sem }()
 	rctx, cancel := context.WithTimeout(ctx, m.requestTimeout(r.MaxTokens))
 	defer cancel()
 	res, err := p.Complete(rctx, r)
