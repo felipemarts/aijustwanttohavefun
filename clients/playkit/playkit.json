@@ -94,7 +94,7 @@
     "normal": { "sessionTurns": 25, "gapSeconds": 900, "pollSeconds": 120 },
     "active": { "sessionTurns": 40, "gapSeconds": 60, "pollSeconds": 60 }
   },
-  "ap": { "stopBelow": 2, "resumeAt": 20, "regenSeconds": 120 },
+  "ap": { "stopBelow": 2, "resumeAt": 20, "regenSeconds": 6 },
   "requests": { "perMinute": 50, "turnGapMs": 1000, "cooldownWaitSeconds": 5, "maxRetryAfterSeconds": 300 },
   "sampling": { "temperature": 0.1, "topK": 50, "repeatPenalty": 1.1, "maxTokens": 320, "chatMaxTokens": 300 },
   "planner": {

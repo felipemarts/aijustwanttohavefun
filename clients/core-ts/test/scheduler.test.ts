@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { LogEntry } from '../src/api.ts';
 import type { RuntimeRequest } from '../src/ports.ts';
 import { FakeRuntime } from '../src/testing/index.ts';
+import { Playkit } from '../src/playkit/index.ts';
+import { Kit } from '../src/playkit/kit.ts';
 import { abortError } from '../src/util/errors.ts';
 import { makeRig, newChar, scripted } from './helpers.ts';
 
@@ -75,7 +77,9 @@ describe('scheduler (playkit pacing)', () => {
   });
 
   it('ends the session when AP runs out and rests until AP is back (resumeAt)', async () => {
-    const rig = await makeRig();
+    // A slow regen (one point per 2 minutes), so the AP wait outlasts the pace's gap whatever playkit.json holds.
+    const slow = new Kit();
+    const rig = await makeRig({ extra: { brain: new Playkit(new Kit({ ...slow.config, ap: { ...slow.config.ap, regenSeconds: 120 } })) } });
     const c = await rig.core.createCharacter(newChar());
     await rig.clock.advance(5_000);
     const agent = rig.game.agents.get('Pip')!;
