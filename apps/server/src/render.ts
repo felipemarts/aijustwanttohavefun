@@ -146,6 +146,7 @@ export class Renderer {
         ...(a.bond ? { bond: a.bond } : {}),
         ...(a.rel ? { rel: a.rel } : {}),
         ...(a.fallen ? { fallen: true } : {}),
+        ...(a.away ? { away: true } : {}),
       }));
     }
     if (o.others) r.others = o.others;
@@ -154,6 +155,9 @@ export class Renderer {
     if (o.items) r.items = o.items;
     if (o.resources) r.resources = o.resources;
     if (o.stations) r.stations = o.stations;
+    // A project site's own project, and at the town hall the projects open to contributions (what `contribute` takes).
+    if (o.project) r.project = o.project;
+    if (o.projects?.length) r.projects = o.projects;
     if (o.puzzles) r.puzzles = verbose ? o.puzzles.map((p) => ({ ...p, name: this.name(lang, 'puzzle', p.id) })) : o.puzzles;
     if (o.escorts) r.escorts = verbose ? o.escorts.map((e) => ({ ...e, name: this.name(lang, 'npc', e.npc) })) : o.escorts;
     if (verbose) {
