@@ -6,6 +6,38 @@ export type MsgParams = Record<string, string | number>;
 /** A narration fragment: an i18n key plus parameters. Never a ready-made sentence. */
 export type Msg = { k: string; p?: MsgParams };
 
+/**
+ * What a refused action lacks, as data a client can plan on: the error's `need`. Only what the agent itself can make
+ * good (earn or fetch it, go somewhere, wait), never what depends on its own params (an offer it does not carry) or
+ * on someone else. Ids, never text; `more` is the shortfall, not the total.
+ *
+ * - `gold`, `item`, `mp`: that much more in hand.
+ * - `level`: reach this level.
+ * - `flag`: be in a room with this public flag (`tavern`, `market`, `board`...); `room`: be in this room;
+ *   `station`: be at a crafting station of this kind.
+ * - `monster`, `resource`: be where this monster lives or this resource grows.
+ * - `wait`: it comes back by itself in about this many seconds (a cooldown, a respawn, AP).
+ * - `party`: be in a party with at least this many members here.
+ * - `quest_done`: finish this quest first; `quest_active`: accept it first.
+ * - `out_of_combat`: end the fight first; `space`: free a bag slot.
+ */
+export type Need =
+  | { kind: 'gold'; more: number }
+  | { kind: 'item'; item: string; more: number }
+  | { kind: 'mp'; more: number }
+  | { kind: 'level'; level: number }
+  | { kind: 'flag'; flag: string }
+  | { kind: 'room'; room: string }
+  | { kind: 'station'; station: string }
+  | { kind: 'monster'; monster: string }
+  | { kind: 'resource'; item: string }
+  | { kind: 'wait'; seconds: number }
+  | { kind: 'party'; size: number }
+  | { kind: 'quest_done'; quest: string }
+  | { kind: 'quest_active'; quest: string }
+  | { kind: 'out_of_combat' }
+  | { kind: 'space' };
+
 export type GameEvent = {
   id: string; // sequential, as decimal string
   ts: number;

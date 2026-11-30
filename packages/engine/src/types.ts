@@ -1,6 +1,6 @@
 import type { Appearance } from '@ajwf/appearance';
 import type { Content } from '@ajwf/content';
-import type { ActionName, AgentStatus, BoardTag, ClassId, ErrorCode, GameEvent, LootMode, Msg, ProfessionId, Rng } from '@ajwf/shared';
+import type { ActionName, AgentStatus, BoardTag, ClassId, ErrorCode, GameEvent, LootMode, Msg, Need, ProfessionId, Rng } from '@ajwf/shared';
 import type { TimerHeap } from './heap';
 import type { Village } from './village-state';
 
@@ -364,7 +364,8 @@ export type Command = { agentId: string; action: string; params?: unknown };
  */
 export type ActionCtx = { now: number; rng: Rng; luck?: () => number };
 
-export type ActionError = { code: ErrorCode; msg: Msg; hint?: Msg; data?: Record<string, unknown> };
+/** `need`: what the agent lacks and can make good, as data (see `Need`); absent when nothing it does would help. */
+export type ActionError = { code: ErrorCode; msg: Msg; hint?: Msg; need?: Need[]; data?: Record<string, unknown> };
 
 export type ActionResult =
   | { ok: true; action: ActionName; narration: Msg[]; data?: Record<string, unknown> }

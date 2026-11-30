@@ -72,11 +72,11 @@ function guard(run: Run, a: AgentState, action: ActionName): void {
   }
   if (!a.claimed && NEEDS_OWNER.has(action)) fail('UNCLAIMED_LIMIT', 'unclaimed', { action });
   if (a.mutedUntil > run.now && TEXT_ACTIONS.has(action)) fail('MUTED', 'muted', { minutes: Math.ceil((a.mutedUntil - run.now) / 60_000) });
-  if (a.combat && NOT_IN_COMBAT.has(action)) fail('IN_COMBAT', 'in_combat', { action });
+  if (a.combat && NOT_IN_COMBAT.has(action)) fail('IN_COMBAT', 'in_combat', { action }, [{ kind: 'out_of_combat' }]);
   const cost = apCost(action);
   if (!covers(a.ap, cost)) {
     const wait = Math.ceil((BALANCE.ap.regenMs - (run.now - a.apAt)) / 60_000);
-    fail('NOT_ENOUGH_AP', 'no_ap', { need: cost, have: a.ap, minutes: Math.max(1, wait) });
+    fail('NOT_ENOUGH_AP', 'no_ap', { need: cost, have: a.ap, minutes: Math.max(1, wait) }, [{ kind: 'wait', seconds: Math.max(1, wait) * 60 }]);
   }
 }
 
@@ -147,7 +147,13 @@ export function applyParsed(s: WorldState, a: AgentState, action: ActionName, pa
       result: {
         ok: false,
         action,
-        error: { code: e.code, msg: msg(`err.${e.slug}`, e.params), hint: msg(`hint.${e.slug}`, e.params), ...(hasData ? { data: run.data } : {}) },
+        error: {
+          code: e.code,
+          msg: msg(`err.${e.slug}`, e.params),
+          hint: msg(`hint.${e.slug}`, e.params),
+          ...(e.need?.length ? { need: e.need } : {}),
+          ...(hasData ? { data: run.data } : {}),
+        },
       },
       // `touch` may have produced events (waking at the temple) before the action was refused.
       events: run.events,

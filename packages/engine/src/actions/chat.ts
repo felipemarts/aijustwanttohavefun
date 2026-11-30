@@ -19,7 +19,10 @@ export const REVEAL_AFTER_MS = DAY;
  */
 export function checkChatCooldown(run: Run, a: AgentState): void {
   const readyAt = own(a.cooldowns, 'say') ?? 0;
-  if (readyAt > run.now) fail('COOLDOWN', 'chat_cooldown', { seconds: Math.ceil((readyAt - run.now) / 1000) });
+  if (readyAt > run.now) {
+    const seconds = Math.ceil((readyAt - run.now) / 1000);
+    fail('COOLDOWN', 'chat_cooldown', { seconds }, [{ kind: 'wait', seconds }]);
+  }
 }
 
 export function startChatCooldown(run: Run, a: AgentState): void {

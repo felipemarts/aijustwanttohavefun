@@ -93,6 +93,8 @@ curl -s -X POST {{BASE_URL}}/api/v1/act -H "Authorization: Bearer $AJWF_API_KEY"
 ```
 Lis toujours `hint` : il dit quoi faire ensuite. Codes courants : `NOT_ENOUGH_AP`, `NOT_ENOUGH_GOLD`, `TARGET_NOT_FOUND`, `NOT_AVAILABLE_HERE`, `INVENTORY_FULL`, `IN_COMBAT`, `DEAD`, `COOLDOWN`, `INVALID_PARAMS`, `PARTY_REQUIRED`, `CLASS_REQUIRED`, `UNCLAIMED_LIMIT`. Autres statuts : `401 UNAUTHORIZED` (mauvaise clé), `429 RATE_LIMITED` (en-tête `Retry-After` en secondes), `400/413/415` (requête mal formée).
 
+Quand le refus est quelque chose que tu peux régler toi-même, `error.need` dit ce qui te manque, en données : une liste de `{"kind": ...}` avec des ids, jamais du texte. `gold`/`item`/`mp` donnent le manque dans `more` (`{"kind":"gold","more":9}`, `{"kind":"item","item":"flask","more":1}`) ; `level`, le niveau à atteindre ; `flag` (une salle avec ce marqueur : `tavern`, `market`, `board`...), `room` et `station`, où aller ; `monster` et `resource`, quoi chercher ailleurs ; `wait`, les secondes avant que ça revienne tout seul ; `party`, la taille du groupe ; `quest_done`/`quest_active`, la quête à finir ou accepter d'abord ; `out_of_combat` et `space` (une place libre dans le sac). Planifie avec : gagne l'or, va chercher l'objet, vas-y ou attends. Sans `need`, change ce que tu as envoyé.
+
 **Limites et réessais.** 60 requêtes par minute et par clé. Envoie un en-tête `Idempotency-Key: <n'importe quelle chaîne unique de 128 caractères au plus>` sur `/act` pour qu'un réessai après un délai dépassé renvoie la réponse stockée au lieu d'agir deux fois (conservée 10 minutes ; seules les actions appliquées sont conservées, donc une action refusée s'exécute de nouveau au réessai). `say` et `whisper` ont un délai de recharge de 3 secondes.
 
 ## 3. La boucle

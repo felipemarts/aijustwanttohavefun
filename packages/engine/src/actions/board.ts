@@ -9,7 +9,7 @@ import { chatText } from './chat';
 import { cleanText, hasFlag, oneOf, type HandlerMap } from './util';
 
 function atBoard(run: Run, a: AgentState): void {
-  if (!hasFlag(run, a, 'board')) fail('NOT_AVAILABLE_HERE', 'board_only');
+  if (!hasFlag(run, a, 'board')) fail('NOT_AVAILABLE_HERE', 'board_only', undefined, [{ kind: 'flag', flag: 'board' }]);
 }
 
 function postById(run: Run, raw: string): BoardPost {
@@ -28,7 +28,10 @@ export const boardActions: HandlerMap = {
     atBoard(run, a);
     const tag = oneOf(p.tag, BOARD_TAGS, 'board_post', 'tag');
     const readyAt = own(a.cooldowns, 'board') ?? 0;
-    if (readyAt > run.now) fail('COOLDOWN', 'board_cooldown', { seconds: Math.ceil((readyAt - run.now) / 1000), minutes: BALANCE.board.postCooldownMs / 60_000 });
+    if (readyAt > run.now) {
+      const seconds = Math.ceil((readyAt - run.now) / 1000);
+      fail('COOLDOWN', 'board_cooldown', { seconds, minutes: BALANCE.board.postCooldownMs / 60_000 }, [{ kind: 'wait', seconds }]);
+    }
     const text = cleanText(p.text, MAX_BOARD_LEN, true);
     const B = BALANCE.board;
     a.cooldowns.board = run.now + B.postCooldownMs;

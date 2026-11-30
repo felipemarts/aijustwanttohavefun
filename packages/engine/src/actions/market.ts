@@ -8,10 +8,10 @@ import { marketSlots } from '../unlocks';
 import { emit, fail, markAgent, msg, tell, type Run } from '../run';
 import type { AgentState, Order } from '../types';
 import { carried } from './items';
-import { hasFlag, normId, wholeNumber, type HandlerMap } from './util';
+import { hasFlag, NEED_SPACE, needGold, normId, wholeNumber, type HandlerMap } from './util';
 
 function atMarket(run: Run, a: AgentState): void {
-  if (!hasFlag(run, a, 'market')) fail('NOT_AVAILABLE_HERE', 'market_only', { room: ref.room('village.market') });
+  if (!hasFlag(run, a, 'market')) fail('NOT_AVAILABLE_HERE', 'market_only', { room: ref.room('village.market') }, [{ kind: 'flag', flag: 'market' }]);
 }
 
 function orderById(run: Run, raw: string): Order {
@@ -68,8 +68,8 @@ export const marketActions: HandlerMap = {
     const qty = wholeNumber(p.qty ?? o.qty, 'qty', 1);
     if (!(qty <= o.qty)) fail('CONFLICT', 'order_qty', { order: o.id, have: o.qty });
     const total = o.price * qty;
-    if (!covers(a.gold, total)) fail('NOT_ENOUGH_GOLD', 'no_gold', { need: total, have: a.gold });
-    if (!canFit(run.c, a, [{ item: o.item, qty }])) fail('INVENTORY_FULL', 'inventory_full');
+    if (!covers(a.gold, total)) fail('NOT_ENOUGH_GOLD', 'no_gold', { need: total, have: a.gold }, needGold(a, total));
+    if (!canFit(run.c, a, [{ item: o.item, qty }])) fail('INVENTORY_FULL', 'inventory_full', undefined, NEED_SPACE);
     const seller = run.s.agents.get(o.seller)!;
     const v = run.s.village;
     const tax = Math.floor(total * v.taxRate);
@@ -105,7 +105,7 @@ export const marketActions: HandlerMap = {
     atMarket(run, a);
     const o = orderById(run, p.order);
     if (o.seller !== a.id) fail('NOT_ALLOWED', 'order_not_yours', { order: o.id });
-    if (!canFit(run.c, a, [{ item: o.item, qty: o.qty }])) fail('INVENTORY_FULL', 'inventory_full');
+    if (!canFit(run.c, a, [{ item: o.item, qty: o.qty }])) fail('INVENTORY_FULL', 'inventory_full', undefined, NEED_SPACE);
     removeOrder(run.s, o);
     addItem(a, o.item, o.qty);
     tell(run, 'n.market_cancel', { qty: o.qty, item: ref.item(o.item), order: o.id });

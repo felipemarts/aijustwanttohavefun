@@ -8,7 +8,7 @@ import { questEvent } from '../quests';
 import { emit, fail, markAgent, msg, tell, type Run } from '../run';
 import type { AgentState, Goods, Guild } from '../types';
 import { chatText, REVEAL_AFTER_MS } from './chat';
-import { agentByName, hasFlag, type HandlerMap } from './util';
+import { agentByName, hasFlag, NEED_SPACE, needGold, type HandlerMap } from './util';
 
 /** Banner colors when the founder picks none: earthy brown on parchment. */
 const DEFAULT_COLORS: [string, string] = ['#6b4f2a', '#e8d8a8'];
@@ -66,7 +66,7 @@ function coup(run: Run, g: Guild, b: AgentState, reason: 'inactive' | 'vote'): v
 
 export const guildActions: HandlerMap = {
   guild_create(run, a, p) {
-    if (!hasFlag(run, a, 'guild_hall')) fail('NOT_AVAILABLE_HERE', 'guild_hall_only');
+    if (!hasFlag(run, a, 'guild_hall')) fail('NOT_AVAILABLE_HERE', 'guild_hall_only', undefined, [{ kind: 'flag', flag: 'guild_hall' }]);
     if (a.guild) fail('CONFLICT', 'already_in_guild');
     const G = BALANCE.guild;
     const name = checkGuildName(run.s, p.name);
@@ -78,7 +78,7 @@ export const guildActions: HandlerMap = {
       if (name.reason === 'words') fail('NAME_INVALID', 'guild_name_words', np);
       fail('NAME_INVALID', 'guild_name_reserved', np);
     }
-    if (!covers(a.gold, G.cost)) fail('NOT_ENOUGH_GOLD', 'no_gold', { need: G.cost, have: a.gold });
+    if (!covers(a.gold, G.cost)) fail('NOT_ENOUGH_GOLD', 'no_gold', { need: G.cost, have: a.gold }, needGold(a, G.cost));
     if (p.colors && !p.colors.every((x) => typeof x === 'string' && /^#[0-9a-fA-F]{6}$/.test(x))) fail('INVALID_PARAMS', 'invalid_params', { action: 'guild_create', field: 'colors' });
     const motto = p.motto ? maskBlockedWords(sanitizeAgentText(p.motto, G.mottoMax).text) : '';
     const s = run.s;
@@ -221,7 +221,7 @@ export const guildActions: HandlerMap = {
     if (isEmpty(goods)) fail('INVALID_PARAMS', 'goods_empty');
     const lacks = vaultLacks(g, goods);
     if (lacks.length) fail('MISSING_ITEMS', 'guild_vault_lacks', { guild: g.name, missing: lacks.join(', ') });
-    if (!canFit(run.c, a, goods.items)) fail('INVENTORY_FULL', 'inventory_full');
+    if (!canFit(run.c, a, goods.items)) fail('INVENTORY_FULL', 'inventory_full', undefined, NEED_SPACE);
     const before = vaultValue(run, g);
     const value = goodsValue(run, goods);
     // The share of the treasury taken is public: it is how a looted guild is spotted.

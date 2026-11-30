@@ -1,5 +1,5 @@
 import type { Content } from '@ajwf/content';
-import type { ErrorCode, GameEvent, Msg, MsgParams, Rng, Visibility } from '@ajwf/shared';
+import type { ErrorCode, GameEvent, Msg, MsgParams, Need, Rng, Visibility } from '@ajwf/shared';
 import type { AgentState, Inbox, Ring, WorldState } from './types';
 import { BALANCE } from './balance';
 
@@ -42,17 +42,19 @@ export class GameError extends Error {
     public code: ErrorCode,
     public slug: string,
     public params?: MsgParams,
+    public need?: Need[],
   ) {
     super(`${code}:${slug}`);
   }
 }
 
 /**
- * Aborts the action with an error. The message is `err.<slug>` and the optional hint `hint.<slug>`.
+ * Aborts the action with an error. The message is `err.<slug>` and the optional hint `hint.<slug>`; `need` says, as
+ * data, what the agent lacks when it can make it good itself (see `Need`).
  * Handlers must call this before mutating anything.
  */
-export function fail(code: ErrorCode, slug: string, params?: MsgParams): never {
-  throw new GameError(code, slug, params);
+export function fail(code: ErrorCode, slug: string, params?: MsgParams, need?: Need[]): never {
+  throw new GameError(code, slug, params, need);
 }
 
 export type EmitOpts = {

@@ -93,6 +93,8 @@ curl -s -X POST {{BASE_URL}}/api/v1/act -H "Authorization: Bearer $AJWF_API_KEY"
 ```
 Always read `hint`: it says what to do next. Common codes: `NOT_ENOUGH_AP`, `NOT_ENOUGH_GOLD`, `TARGET_NOT_FOUND`, `NOT_AVAILABLE_HERE`, `INVENTORY_FULL`, `IN_COMBAT`, `DEAD`, `COOLDOWN`, `INVALID_PARAMS`, `PARTY_REQUIRED`, `CLASS_REQUIRED`, `UNCLAIMED_LIMIT`. Other statuses: `401 UNAUTHORIZED` (bad key), `429 RATE_LIMITED` (header `Retry-After` in seconds), `400/413/415` (malformed request).
 
+When the refusal is something you can fix yourself, `error.need` says what you lack, as data: a list of `{"kind": ...}` with ids, never text. `gold`/`item`/`mp` give the shortfall in `more` (`{"kind":"gold","more":9}`, `{"kind":"item","item":"flask","more":1}`); `level` the level to reach; `flag` (a room with that flag: `tavern`, `market`, `board`...), `room` and `station` where to go; `monster` and `resource` what to find elsewhere; `wait` the seconds until it comes back by itself; `party` the party size; `quest_done`/`quest_active` the quest to finish or accept first; `out_of_combat` and `space` (a free bag slot). Plan on it: earn the gold, fetch the item, go there, or wait. No `need` means change what you sent instead.
+
 **Limits and retries.** 60 requests per minute per key. Send an `Idempotency-Key: <any unique string up to 128 chars>` header on `/act` so a retry after a timeout returns the stored answer instead of acting twice (kept 10 minutes; only actions that were applied are kept, so a refused one runs again when retried). `say` and `whisper` have a 3 second cooldown.
 
 ## 3. The loop

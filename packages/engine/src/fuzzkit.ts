@@ -4,7 +4,8 @@
  * that pure transfers kept the world's wealth whole. Test-only: not exported from the package.
  */
 import { expect } from 'vitest';
-import { actionParamSchemas, type ActionName, type ClassId, type GameEvent, type Rng } from '@ajwf/shared';
+import type { Content } from '@ajwf/content';
+import { actionParamSchemas, type ActionName, type ClassId, type GameEvent, type Need, type Rng } from '@ajwf/shared';
 import { touch } from './agent';
 import { applyAction, applyParsed } from './apply';
 import { checkInvariants } from './invariants';
@@ -324,6 +325,8 @@ export function fuzz(k: Kit, rng: Rng, agents: AgentState[], steps: number, anyA
       }
     } else {
       stats.errors[r.result.error.code] = (stats.errors[r.result.error.code] ?? 0) + 1;
+      const wrong = needProblems(k.c, r.result.error.need);
+      if (wrong.length) throw new Error(`${what()}: need ${wrong.join('; ')}`);
       // A refusal (INTERNAL ones included) leaves the whole persisted world byte for byte as it was.
       expect(r.events, what()).toEqual([]);
       expectSameWorld(k.s, before, what());
@@ -451,6 +454,58 @@ export function paramsWith(action: ActionName, slot: ParamSlot | null, hostile: 
 export type HostileOutcome = { ok: boolean; code: string | null };
 
 /**
+ * What is wrong with a refusal's `need`: an amount or a wait that is not a positive number, an id the content does
+ * not know, a flag, station or resource no room has. A client plans on it, so a need must always lead somewhere.
+ */
+export function needProblems(c: Content, need: readonly Need[] | undefined): string[] {
+  const out: string[] = [];
+  const rooms = [...c.rooms.values()];
+  const positive = (n: number) => Number.isFinite(n) && n > 0;
+  for (const n of need ?? []) {
+    const bad = (why: string) => out.push(`${JSON.stringify(n)}: ${why}`);
+    switch (n.kind) {
+      case 'gold':
+      case 'mp':
+        if (!positive(n.more)) bad('not a shortfall');
+        break;
+      case 'item':
+        if (!positive(n.more) || !Number.isInteger(n.more)) bad('not a shortfall');
+        if (!c.items.has(n.item)) bad('unknown item');
+        break;
+      case 'level':
+        if (!Number.isInteger(n.level) || n.level < 2) bad('not a level to reach');
+        break;
+      case 'flag':
+        if (!rooms.some((r) => (r.flags as readonly string[]).includes(n.flag))) bad('no room has the flag');
+        break;
+      case 'room':
+        if (!c.rooms.has(n.room)) bad('unknown room');
+        break;
+      case 'station':
+        if (!rooms.some((r) => (r.stations as readonly string[]).includes(n.station))) bad('no room has the station');
+        break;
+      case 'monster':
+        if (!c.monsters.has(n.monster)) bad('unknown monster');
+        break;
+      case 'resource':
+        if (!rooms.some((r) => r.resources.some((x) => x.id === n.item))) bad('grows nowhere');
+        break;
+      case 'wait':
+        if (!positive(n.seconds)) bad('not a wait');
+        break;
+      case 'party':
+        if (!Number.isInteger(n.size) || n.size < 2) bad('not a party size');
+        break;
+      case 'quest_done':
+      case 'quest_active':
+        if (!c.quests.has(n.quest)) bad('unknown quest');
+        break;
+    }
+  }
+  return out;
+}
+
+/**
  * Applies one hostile command and checks what must hold whatever the params: nothing escapes, no INTERNAL error,
  * a refusal leaves the serialized world byte for byte as `before`, and the invariants hold. `viaSchema` goes through
  * `applyAction` (the boundary's schemas); otherwise `applyParsed` runs the handler on the raw params, as an internal
@@ -466,6 +521,8 @@ export function hostileStep(k: Kit, a: AgentState, action: ActionName, params: u
   if (r.internal !== undefined) throw new Error(`${what}: internal error ${(r.internal as Error).stack}`);
   if (!r.result.ok) {
     if (r.result.error.code === 'INTERNAL') throw new Error(`${what}: INTERNAL refusal`);
+    const wrong = needProblems(k.c, r.result.error.need);
+    if (wrong.length) throw new Error(`${what}: need ${wrong.join('; ')}`);
     expectSameWorld(k.s, before, what);
   }
   const bad = checkInvariants(k.s, k.now);

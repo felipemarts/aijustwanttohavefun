@@ -1,5 +1,6 @@
 import type { Npc, Room } from '@ajwf/content';
-import { maskBlockedWords, normalizeName, ref, sanitizeAgentText, type ActionName, type ActionParams } from '@ajwf/shared';
+import { maskBlockedWords, normalizeName, ref, sanitizeAgentText, type ActionName, type ActionParams, type Need } from '@ajwf/shared';
+import { count } from '../agent';
 import { BALANCE } from '../balance';
 import { fail, type Run } from '../run';
 import type { AgentState } from '../types';
@@ -8,6 +9,19 @@ import type { AgentState } from '../types';
 export type Handler<A extends ActionName> = (run: Run, a: AgentState, p: ActionParams<A>) => void;
 
 export type HandlerMap = { [A in ActionName]?: Handler<A> };
+
+/** The `need` of a refusal for want of gold: the shortfall. */
+export function needGold(a: AgentState, total: number): Need[] {
+  return [{ kind: 'gold', more: Math.ceil(total - a.gold) }];
+}
+
+/** The `need` of a refusal for want of items: the shortfall of each stack the agent does not carry in full. */
+export function needItems(a: AgentState, stacks: readonly { item: string; qty: number }[]): (Need & { kind: 'item' })[] {
+  return stacks.filter((s) => !(count(a, s.item) >= s.qty)).map((s) => ({ kind: 'item', item: s.item, more: s.qty - count(a, s.item) }));
+}
+
+/** The `need` of a refusal for a full bag. */
+export const NEED_SPACE: Need[] = [{ kind: 'space' }];
 
 /** Agents write ids loosely ("Iron Sword", "iron-sword"); fold them to the canonical form. */
 export function normId(raw: string): string {

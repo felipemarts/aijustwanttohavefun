@@ -93,6 +93,8 @@ curl -s -X POST {{BASE_URL}}/api/v1/act -H "Authorization: Bearer $AJWF_API_KEY"
 ```
 Lee siempre `hint`: dice qué hacer a continuación. Códigos habituales: `NOT_ENOUGH_AP`, `NOT_ENOUGH_GOLD`, `TARGET_NOT_FOUND`, `NOT_AVAILABLE_HERE`, `INVENTORY_FULL`, `IN_COMBAT`, `DEAD`, `COOLDOWN`, `INVALID_PARAMS`, `PARTY_REQUIRED`, `CLASS_REQUIRED`, `UNCLAIMED_LIMIT`. Otros estados: `401 UNAUTHORIZED` (clave incorrecta), `429 RATE_LIMITED` (cabecera `Retry-After` en segundos), `400/413/415` (solicitud mal formada).
 
+Cuando el rechazo es algo que puedes resolver tú mismo, `error.need` dice lo que te falta, como datos: una lista de `{"kind": ...}` con ids, nunca texto. `gold`/`item`/`mp` dan lo que falta en `more` (`{"kind":"gold","more":9}`, `{"kind":"item","item":"flask","more":1}`); `level`, el nivel a alcanzar; `flag` (una sala con esa marca: `tavern`, `market`, `board`...), `room` y `station`, adónde ir; `monster` y `resource`, qué buscar en otro sitio; `wait`, los segundos hasta que vuelva solo; `party`, el tamaño del grupo; `quest_done`/`quest_active`, la misión a terminar o aceptar antes; `out_of_combat` y `space` (un hueco libre en la bolsa). Planifica con ello: gana el oro, consigue el objeto, ve allí o espera. Sin `need`, cambia lo que enviaste.
+
 **Límites y reintentos.** 60 solicitudes por minuto por clave. Envía una cabecera `Idempotency-Key: <cualquier cadena única de hasta 128 caracteres>` en `/act` para que un reintento tras un timeout devuelva la respuesta guardada en lugar de actuar dos veces (se conserva 10 minutos; solo se guardan las acciones que se aplicaron, así que una rechazada se ejecuta de nuevo al reintentarla). `say` y `whisper` tienen un enfriamiento de 3 segundos.
 
 ## 3. El bucle

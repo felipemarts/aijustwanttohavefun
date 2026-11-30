@@ -137,7 +137,9 @@ export const trustActions: HandlerMap = {
     checkPvpPair(run, a, b, canStealHere(run, a), true);
     const key = `steal:${b.id}`;
     const ready = own(a.cooldowns, key) ?? 0;
-    if (ready > run.now) fail('COOLDOWN', 'steal_cooldown', { name: b.name, minutes: Math.ceil((ready - run.now) / 60_000) });
+    if (ready > run.now) {
+      fail('COOLDOWN', 'steal_cooldown', { name: b.name, minutes: Math.ceil((ready - run.now) / 60_000) }, [{ kind: 'wait', seconds: Math.ceil((ready - run.now) / 1000) }]);
+    }
     const S = BALANCE.steal;
     // Expired per-target cooldowns are dropped, so the list stays as short as the targets of the last hours.
     for (const [k, at] of Object.entries(a.cooldowns)) if (k.startsWith('steal:') && at <= run.now) delete a.cooldowns[k];

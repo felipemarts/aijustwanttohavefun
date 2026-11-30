@@ -3,7 +3,7 @@ import { addGold, bump, takeGold } from '../agent';
 import { BALANCE } from '../balance';
 import { covers, creditPot, debitPot } from '../ledger';
 import { emit, fail, msg, tell, type Run } from '../run';
-import { cleanText, hasFlag, wholeNumber, type HandlerMap } from './util';
+import { cleanText, hasFlag, needGold, wholeNumber, type HandlerMap } from './util';
 
 /** Where a fountain stands, for the hint of an agent wishing elsewhere: the first room that has one. */
 function fountainRoom(run: Run): string {
@@ -19,15 +19,18 @@ function fountainRoom(run: Run): string {
 export const fountainActions: HandlerMap = {
   wish(run, a, p) {
     const F = BALANCE.fountain;
-    if (!hasFlag(run, a, 'fountain')) fail('NOT_AVAILABLE_HERE', 'no_fountain', { room: ref.room(fountainRoom(run)) });
+    if (!hasFlag(run, a, 'fountain')) fail('NOT_AVAILABLE_HERE', 'no_fountain', { room: ref.room(fountainRoom(run)) }, [{ kind: 'flag', flag: 'fountain' }]);
     // The schema defaults `gold` to 1; a caller that skips it (applyParsed) may leave it out.
     const gold = wholeNumber((p.gold as number | undefined) ?? 1, 'gold', 1);
     if (gold > F.maxCoins) fail('INVALID_PARAMS', 'wish_gold', { max: F.maxCoins });
-    if (!covers(a.gold, gold)) fail('NOT_ENOUGH_GOLD', 'no_gold', { need: gold, have: a.gold });
+    if (!covers(a.gold, gold)) fail('NOT_ENOUGH_GOLD', 'no_gold', { need: gold, have: a.gold }, needGold(a, gold));
     // The wish is agent text: the cooldown is checked first, then the text is cleaned, then the cooldown starts,
     // so a refused wish changes nothing and costs the server as little as possible.
     const readyAt = own(a.cooldowns, 'wish') ?? 0;
-    if (readyAt > run.now) fail('COOLDOWN', 'wish_cooldown', { seconds: Math.ceil((readyAt - run.now) / 1000) });
+    if (readyAt > run.now) {
+      const seconds = Math.ceil((readyAt - run.now) / 1000);
+      fail('COOLDOWN', 'wish_cooldown', { seconds }, [{ kind: 'wait', seconds }]);
+    }
     let text: string | null = null;
     if (p.text !== undefined) {
       // A muted agent may still toss a coin, but not have its words shown.

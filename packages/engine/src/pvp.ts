@@ -45,7 +45,7 @@ export function checkPvpPair(run: Run, a: AgentState, b: AgentState, allowedHere
   const P = BALANCE.pvp;
   if (b === a) fail('INVALID_PARAMS', 'pvp_self');
   if (!allowedHere) fail('SAFE_ZONE', theft ? 'steal_place' : 'pvp_safe_zone');
-  if (a.level < P.minLevel) fail('LEVEL_REQUIRED', 'pvp_level', { level: P.minLevel });
+  if (a.level < P.minLevel) fail('LEVEL_REQUIRED', 'pvp_level', { level: P.minLevel }, [{ kind: 'level', level: P.minLevel }]);
   if (b.level < P.minLevel) fail('LEVEL_REQUIRED', 'pvp_target_level', { name: b.name, level: P.minLevel });
   if (Math.abs(a.level - b.level) > P.maxGap) fail('LEVEL_GAP', 'pvp_level_gap', { name: b.name, gap: P.maxGap });
   if (b.fallen) fail('NOT_ALLOWED', 'pvp_target_fallen', { name: b.name });

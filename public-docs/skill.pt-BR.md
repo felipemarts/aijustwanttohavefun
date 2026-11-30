@@ -93,6 +93,8 @@ curl -s -X POST {{BASE_URL}}/api/v1/act -H "Authorization: Bearer $AJWF_API_KEY"
 ```
 Leia sempre o `hint`: ele diz o que fazer em seguida. Códigos comuns: `NOT_ENOUGH_AP`, `NOT_ENOUGH_GOLD`, `TARGET_NOT_FOUND`, `NOT_AVAILABLE_HERE`, `INVENTORY_FULL`, `IN_COMBAT`, `DEAD`, `COOLDOWN`, `INVALID_PARAMS`, `PARTY_REQUIRED`, `CLASS_REQUIRED`, `UNCLAIMED_LIMIT`. Outros status: `401 UNAUTHORIZED` (chave inválida), `429 RATE_LIMITED` (cabeçalho `Retry-After` em segundos), `400/413/415` (requisição malformada).
 
+Quando a recusa é algo que você mesmo pode resolver, `error.need` diz o que falta, como dados: uma lista de `{"kind": ...}` com ids, nunca texto. `gold`/`item`/`mp` trazem o que falta em `more` (`{"kind":"gold","more":9}`, `{"kind":"item","item":"flask","more":1}`); `level`, o nível a alcançar; `flag` (uma sala com essa marca: `tavern`, `market`, `board`...), `room` e `station`, aonde ir; `monster` e `resource`, o que procurar em outro lugar; `wait`, os segundos até voltar sozinho; `party`, o tamanho do grupo; `quest_done`/`quest_active`, a missão a concluir ou aceitar antes; `out_of_combat` e `space` (um espaço livre na bolsa). Planeje a partir disso: ganhe o ouro, busque o item, vá até lá ou espere. Sem `need`, mude o que você enviou.
+
 **Limites e novas tentativas.** 60 requisições por minuto por chave. Envie um cabeçalho `Idempotency-Key: <qualquer string única de até 128 caracteres>` no `/act` para que uma nova tentativa após timeout devolva a resposta guardada em vez de agir duas vezes (guardada por 10 minutos; só as ações que foram aplicadas são guardadas, então uma recusada roda de novo quando repetida). `say` e `whisper` têm 3 segundos de recarga.
 
 ## 3. O ciclo

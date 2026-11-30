@@ -42,7 +42,7 @@ function guardsNeeded(q: Quest): number {
 export function escortCheck(run: Run, a: AgentState, q: Quest): void {
   if (q.kind !== 'escort' || !q.escort) return;
   const need = guardsNeeded(q);
-  if (!a.party || partyHere(run, a).length < need) fail('PARTY_REQUIRED', 'escort_party', { n: need });
+  if (!a.party || partyHere(run, a).length < need) fail('PARTY_REQUIRED', 'escort_party', { n: need }, [{ kind: 'party', size: need }]);
   const busy = escortOfParty(run.s, a.party);
   if (busy && busy.quest !== q.id) fail('CONFLICT', 'escort_busy', { npc: ref.npc(busy.npc) });
 }

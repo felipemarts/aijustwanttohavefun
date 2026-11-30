@@ -142,7 +142,7 @@ export const utilityActions: HandlerMap = {
     const b = p.target ? agentHere(run, a, p.target) : a;
     if (b.fallen) fail('NOT_ALLOWED', 'target_fallen', { name: b.name });
     if (!b.equip.weapon) fail('NOT_ALLOWED', 'enchant_no_weapon', { name: b.name });
-    if (!(count(a, E.item) >= 1)) fail('MISSING_ITEMS', 'enchant_material', { item: ref.item(E.item) });
+    if (!(count(a, E.item) >= 1)) fail('MISSING_ITEMS', 'enchant_material', { item: ref.item(E.item) }, [{ kind: 'item', item: E.item, more: 1 }]);
     removeItem(a, E.item, 1);
     if (b !== a) touch(run, b);
     addBuff(b, { id: 'enchant', stat: 'atk', value: E.atk, until: run.now + E.durationMs });
@@ -207,10 +207,14 @@ export const utilityActions: HandlerMap = {
   pick_lock(run, a, p) {
     const { pz, st } = findPuzzle(run, a, 'pick_lock', p.target);
     const P = BALANCE.puzzle;
-    if (st.ready > run.now) fail('NOT_AVAILABLE_HERE', 'lock_empty', { puzzle: puzzleRef(pz.id), minutes: Math.max(1, Math.ceil((st.ready - run.now) / 60_000)) });
+    if (st.ready > run.now) {
+      fail('NOT_AVAILABLE_HERE', 'lock_empty', { puzzle: puzzleRef(pz.id), minutes: Math.max(1, Math.ceil((st.ready - run.now) / 60_000)) }, [
+        { kind: 'wait', seconds: Math.ceil((st.ready - run.now) / 1000) },
+      ]);
+    }
     const key = `lock:${pz.id}`;
     const wait = own(a.cooldowns, key) ?? 0;
-    if (wait > run.now) fail('COOLDOWN', 'lock_cooldown', { puzzle: puzzleRef(pz.id), seconds: secondsLeft(run, wait) });
+    if (wait > run.now) fail('COOLDOWN', 'lock_cooldown', { puzzle: puzzleRef(pz.id), seconds: secondsLeft(run, wait) }, [{ kind: 'wait', seconds: secondsLeft(run, wait) }]);
     if (!run.rng.chance(rogueChance('lock', derive(run.c, a, run.now).agi))) {
       a.cooldowns[key] = run.now + P.lockFailCooldownMs;
       tell(run, 'n.lock_failed', { puzzle: puzzleRef(pz.id), seconds: P.lockFailCooldownMs / 1000 });

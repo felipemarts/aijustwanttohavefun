@@ -6,7 +6,7 @@ import { questEvent } from '../quests';
 import { emit, fail, markAgent, markRoom, msg, tell, type Run } from '../run';
 import type { AgentState, EquipSlot } from '../types';
 import { roomState } from '../world';
-import { normId, typedRef, wholeNumber, type HandlerMap } from './util';
+import { NEED_SPACE, normId, typedRef, wholeNumber, type HandlerMap } from './util';
 import { stockAdd, stockTake } from '../ledger';
 
 /** An item the agent carries (inventory only), by loose id. */
@@ -56,7 +56,7 @@ function equipItem(run: Run, a: AgentState, item: Item): void {
   if (item.classes && !item.classes.includes(a.cls)) {
     fail('CLASS_REQUIRED', 'item_class', { item: ref.item(item.id), class: ref.cls(item.classes[0]!) });
   }
-  if (a.level < item.level) fail('LEVEL_REQUIRED', 'item_level', { item: ref.item(item.id), level: item.level });
+  if (a.level < item.level) fail('LEVEL_REQUIRED', 'item_level', { item: ref.item(item.id), level: item.level }, [{ kind: 'level', level: item.level }]);
   const old = a.equip[slot];
   // A smaller bag must still hold everything (checked before anything moves).
   if (slot === 'bag' && !canFit(run.c, a, old ? [{ item: old, qty: 1 }] : [], [{ item: item.id, qty: 1 }], bagCapacity(run.c, item.id))) {
@@ -100,7 +100,7 @@ export const itemActions: HandlerMap = {
     const cur = slot ? a.equip[slot] : null;
     if (!slot || !cur) fail('TARGET_NOT_FOUND', 'not_equipped', { item: typedRef(run, 'item', p.item, id) });
     // Taking off a bag also takes its slots away.
-    if (!canFit(run.c, a, [{ item: cur, qty: 1 }], [], slot === 'bag' ? bagCapacity(run.c, null) : capacity(run.c, a))) fail('INVENTORY_FULL', 'inventory_full');
+    if (!canFit(run.c, a, [{ item: cur, qty: 1 }], [], slot === 'bag' ? bagCapacity(run.c, null) : capacity(run.c, a))) fail('INVENTORY_FULL', 'inventory_full', undefined, NEED_SPACE);
     a.equip[slot] = null;
     addItem(a, cur, 1);
     const d = derive(run.c, a, run.now);
@@ -147,7 +147,7 @@ export const itemActions: HandlerMap = {
     const there = own(ground, id) ?? 0;
     if (!(there > 0) || !run.c.items.has(id)) fail('TARGET_NOT_FOUND', 'item_not_here', { item: typedRef(run, 'item', p.item, id) });
     const qty = Math.min(wholeNumber(p.qty ?? there, 'qty', 1), there);
-    if (!canFit(run.c, a, [{ item: id, qty }])) fail('INVENTORY_FULL', 'inventory_full');
+    if (!canFit(run.c, a, [{ item: id, qty }])) fail('INVENTORY_FULL', 'inventory_full', undefined, NEED_SPACE);
     stockTake(ground, id, qty, `ground of ${a.room}`);
     addItem(a, id, qty);
     markRoom(run.s, a.room);

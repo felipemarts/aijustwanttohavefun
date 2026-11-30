@@ -11,7 +11,7 @@ import { agentHere, oneOf, type HandlerMap } from './util';
 
 function myParty(run: Run, a: AgentState): Party {
   const p = partyOf(run.s, a);
-  if (!p) fail('PARTY_REQUIRED', 'not_in_party');
+  if (!p) fail('PARTY_REQUIRED', 'not_in_party', undefined, [{ kind: 'party', size: 2 }]);
   return p;
 }
 

@@ -51,7 +51,7 @@ export const civicActions: HandlerMap = {
     const proj = availableProject(run, p.project);
     const room = run.c.rooms.get(a.room)!;
     if (!room.flags.includes('town_hall') && a.room !== proj.site) {
-      fail('NOT_AVAILABLE_HERE', 'contribute_place', { proj: ref.proj(proj.id), room: ref.room(proj.site), site: proj.site });
+      fail('NOT_AVAILABLE_HERE', 'contribute_place', { proj: ref.proj(proj.id), room: ref.room(proj.site), site: proj.site }, [{ kind: 'flag', flag: 'town_hall' }]);
     }
     const offer = parseGoods(run, p);
     if (isEmpty(offer)) fail('INVALID_PARAMS', 'goods_empty');
@@ -111,7 +111,7 @@ export const civicActions: HandlerMap = {
   run_for_mayor(run, a, p) {
     const E = BALANCE.election;
     const e = run.s.village.election;
-    if (a.level < E.runLevel) fail('LEVEL_REQUIRED', 'mayor_level', { level: E.runLevel });
+    if (a.level < E.runLevel) fail('LEVEL_REQUIRED', 'mayor_level', { level: E.runLevel }, [{ kind: 'level', level: E.runLevel }]);
     if (e.candidates.some((c) => c.id === a.id)) fail('CONFLICT', 'already_candidate', { election: e.n });
     const text = cleanText(p.platform, MAX_PLATFORM_LEN, true);
     e.candidates.push({ id: a.id, name: a.name, at: run.now, platform: text, lang: a.lang });
@@ -126,7 +126,7 @@ export const civicActions: HandlerMap = {
     const E = BALANCE.election;
     const e = run.s.village.election;
     if (e.phase !== 'voting') fail('NOT_ALLOWED', 'vote_not_open', { hours: Math.max(1, Math.ceil((e.voteAt - run.now) / 3_600_000)) });
-    if (a.level < E.voteLevel) fail('LEVEL_REQUIRED', 'vote_level', { level: E.voteLevel });
+    if (a.level < E.voteLevel) fail('LEVEL_REQUIRED', 'vote_level', { level: E.voteLevel }, [{ kind: 'level', level: E.voteLevel }]);
     const already = own(e.votes, a.id);
     if (already) fail('CONFLICT', 'already_voted', { name: e.candidates.find((c) => c.id === already)?.name ?? '' });
     const id = run.s.byName.get(normalizeName(p.candidate));

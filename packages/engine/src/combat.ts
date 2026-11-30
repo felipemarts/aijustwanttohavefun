@@ -45,8 +45,8 @@ function pickMonster(run: Run, a: AgentState, target: string | undefined): Monst
   if (!same.length) {
     const back = respawnIn(run, a.room, id);
     const named = typedRef(run, 'mon', target, id);
-    if (back !== null) fail('TARGET_NOT_FOUND', 'monster_respawning', { target: named, seconds: back });
-    fail('TARGET_NOT_FOUND', 'monster_not_here', { target: named });
+    if (back !== null) fail('TARGET_NOT_FOUND', 'monster_respawning', { target: named, seconds: back }, [{ kind: 'wait', seconds: back }]);
+    fail('TARGET_NOT_FOUND', 'monster_not_here', { target: named }, run.c.monsters.has(id) ? [{ kind: 'monster', monster: id }] : undefined);
   }
   // Threat as `refreshMonster` would leave it: a monster nobody hit for a while has forgotten its attackers.
   const threat = (m: MonsterInst) => (monsterForgets(m, run.now) ? {} : m.threat);

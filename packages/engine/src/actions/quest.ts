@@ -1,6 +1,6 @@
 import type { Quest } from '@ajwf/content';
 import { hasOwnKey, ref } from '@ajwf/shared';
-import { addGold, addItem, bump, canFit, count, gainXp, hasAll, removeItem } from '../agent';
+import { addGold, addItem, bump, canFit, gainXp, hasAll, removeItem } from '../agent';
 import { BALANCE } from '../balance';
 import { escortCheck, escortJoin } from '../escort';
 import { partyHere } from '../party';
@@ -10,7 +10,7 @@ import { emit, fail, markAgent, msg, tell, type Run } from '../run';
 import type { AgentState } from '../types';
 import { addHonor } from '../trust';
 import { questXpMult } from '../unlocks';
-import { normId, type HandlerMap } from './util';
+import { NEED_SPACE, needItems, normId, type HandlerMap } from './util';
 
 function questById(run: Run, raw: string): Quest {
   const q = run.c.quests.get(normId(raw));
@@ -26,7 +26,9 @@ function needGiverHere(run: Run, a: AgentState, q: Quest): void {
   const where = { npc: ref.npc(npc.id), room: ref.room(npc.room), room_id: npc.room };
   if ('closed' in walk) fail('NOT_AVAILABLE_HERE', 'quest_giver_closed', where);
   const max = BALANCE.routes.hintMax;
-  fail('NOT_AVAILABLE_HERE', 'quest_giver_elsewhere', { ...where, path: walk.path.slice(0, max).join(', ') + (walk.path.length > max ? ', ...' : '') });
+  fail('NOT_AVAILABLE_HERE', 'quest_giver_elsewhere', { ...where, path: walk.path.slice(0, max).join(', ') + (walk.path.length > max ? ', ...' : '') }, [
+    { kind: 'room', room: npc.room },
+  ]);
 }
 
 /** A newcomer finished a quest with veterans of its party at its side: they get credit for helping. */
@@ -70,12 +72,12 @@ export const questActions: HandlerMap = {
     const block = questBlocker(run, a, q);
     if (block === 'active') fail('CONFLICT', 'quest_active', { quest: ref.quest(q.id) });
     if (block === 'done') fail('CONFLICT', 'quest_done', { quest: ref.quest(q.id) });
-    if (block === 'level') fail('LEVEL_REQUIRED', 'quest_level', { quest: ref.quest(q.id), level: q.level });
-    if (block === 'requires') fail('NOT_ALLOWED', 'quest_requires', { quest: ref.quest(q.id), other: ref.quest(q.requires!) });
+    if (block === 'level') fail('LEVEL_REQUIRED', 'quest_level', { quest: ref.quest(q.id), level: q.level }, [{ kind: 'level', level: q.level }]);
+    if (block === 'requires') fail('NOT_ALLOWED', 'quest_requires', { quest: ref.quest(q.id), other: ref.quest(q.requires!) }, [{ kind: 'quest_done', quest: q.requires! }]);
     if (block === 'not_today') fail('NOT_AVAILABLE_HERE', 'quest_not_today', { quest: ref.quest(q.id) });
     needGiverHere(run, a, q);
     if (Object.keys(a.quests).length >= BALANCE.inventory.maxActiveQuests) fail('CONFLICT', 'quest_too_many', { max: BALANCE.inventory.maxActiveQuests });
-    if (!canFit(run.c, a, q.grants)) fail('INVENTORY_FULL', 'inventory_full');
+    if (!canFit(run.c, a, q.grants)) fail('INVENTORY_FULL', 'inventory_full', undefined, NEED_SPACE);
     escortCheck(run, a, q);
     for (const g of q.grants) addItem(a, g.item, g.qty);
     a.quests[q.id] = { steps: initialProgress(run, a, q), at: run.now };
@@ -88,17 +90,17 @@ export const questActions: HandlerMap = {
 
   quest_turn_in(run, a, p) {
     const q = questById(run, p.quest);
-    if (!hasOwnKey(a.quests, q.id)) fail('TARGET_NOT_FOUND', 'quest_not_active', { quest: ref.quest(q.id) });
+    if (!hasOwnKey(a.quests, q.id)) fail('TARGET_NOT_FOUND', 'quest_not_active', { quest: ref.quest(q.id) }, [{ kind: 'quest_active', quest: q.id }]);
     needGiverHere(run, a, q);
     if (!questReady(a, q)) {
       run.data.quest = questView(a, q);
       fail('NOT_ALLOWED', 'quest_incomplete', { quest: ref.quest(q.id) });
     }
     if (!hasAll(a, q.consume)) {
-      const missing = q.consume.filter((s) => !(count(a, s.item) >= s.qty)).map((s) => `${s.item} x${s.qty - count(a, s.item)}`);
-      fail('MISSING_ITEMS', 'quest_items', { quest: ref.quest(q.id), missing: missing.join(', ') });
+      const short = needItems(a, q.consume);
+      fail('MISSING_ITEMS', 'quest_items', { quest: ref.quest(q.id), missing: short.map((n) => `${n.item} x${n.more}`).join(', ') }, short);
     }
-    if (!canFit(run.c, a, q.rewards.items, q.consume)) fail('INVENTORY_FULL', 'inventory_full');
+    if (!canFit(run.c, a, q.rewards.items, q.consume)) fail('INVENTORY_FULL', 'inventory_full', undefined, NEED_SPACE);
     for (const s of q.consume) removeItem(a, s.item, s.qty);
     for (const s of q.rewards.items) addItem(a, s.item, s.qty);
     delete a.quests[q.id];

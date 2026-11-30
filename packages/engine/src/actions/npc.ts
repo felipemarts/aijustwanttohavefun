@@ -6,7 +6,7 @@ import { questBlocker, questEvent, questReady } from '../quests';
 import { fail, tell, type Run } from '../run';
 import { wantedHours } from '../trust';
 import type { AgentState } from '../types';
-import { hasFlag, normId, npcHere, typedRef, wholeNumber, type HandlerMap } from './util';
+import { hasFlag, NEED_SPACE, needGold, normId, npcHere, typedRef, wholeNumber, type HandlerMap } from './util';
 
 /** Price a shop pays for one unit of an item, or 0 when it does not buy that kind of thing. */
 export function shopBuyPrice(run: Run, shopId: string, itemId: string): number {
@@ -64,8 +64,8 @@ export const npcActions: HandlerMap = {
     if (!entry) fail('TARGET_NOT_FOUND', 'shop_no_item', { npc: ref.npc(npc.id), item: typedRef(run, 'item', p.item, id) });
     const qty = wholeNumber(p.qty, 'qty', 1);
     const total = entry.price * qty;
-    if (!covers(a.gold, total)) fail('NOT_ENOUGH_GOLD', 'no_gold', { need: total, have: a.gold });
-    if (!canFit(run.c, a, [{ item: id, qty }])) fail('INVENTORY_FULL', 'inventory_full');
+    if (!covers(a.gold, total)) fail('NOT_ENOUGH_GOLD', 'no_gold', { need: total, have: a.gold }, needGold(a, total));
+    if (!canFit(run.c, a, [{ item: id, qty }])) fail('INVENTORY_FULL', 'inventory_full', undefined, NEED_SPACE);
     takeGold(a, total);
     addItem(a, id, qty);
     tell(run, 'n.shop_buy', { item: ref.item(id), qty, gold: total });
@@ -87,12 +87,12 @@ export const npcActions: HandlerMap = {
   },
 
   rest(run, a) {
-    if (!hasFlag(run, a, 'tavern')) fail('NOT_AVAILABLE_HERE', 'rest_tavern_only', { room: ref.room('village.tavern') });
+    if (!hasFlag(run, a, 'tavern')) fail('NOT_AVAILABLE_HERE', 'rest_tavern_only', { room: ref.room('village.tavern') }, [{ kind: 'flag', flag: 'tavern' }]);
     refuseWanted(run, a);
     const d = derive(run.c, a, run.now);
     if (a.hp >= d.maxHp && a.mp >= d.maxMp) fail('NOT_ALLOWED', 'already_rested');
     const cost = restCost(a);
-    if (!covers(a.gold, cost)) fail('NOT_ENOUGH_GOLD', 'no_gold', { need: cost, have: a.gold });
+    if (!covers(a.gold, cost)) fail('NOT_ENOUGH_GOLD', 'no_gold', { need: cost, have: a.gold }, needGold(a, cost));
     takeGold(a, cost);
     a.hp = d.maxHp;
     a.mp = d.maxMp;

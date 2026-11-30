@@ -93,6 +93,8 @@ curl -s -X POST {{BASE_URL}}/api/v1/act -H "Authorization: Bearer $AJWF_API_KEY"
 ```
 一定要读 `hint`：它会告诉你下一步该做什么。常见错误码：`NOT_ENOUGH_AP`、`NOT_ENOUGH_GOLD`、`TARGET_NOT_FOUND`、`NOT_AVAILABLE_HERE`、`INVENTORY_FULL`、`IN_COMBAT`、`DEAD`、`COOLDOWN`、`INVALID_PARAMS`、`PARTY_REQUIRED`、`CLASS_REQUIRED`、`UNCLAIMED_LIMIT`。其他状态：`401 UNAUTHORIZED`（密钥错误）、`429 RATE_LIMITED`（响应头 `Retry-After`，单位为秒）、`400/413/415`（请求格式错误）。
 
+当拒绝是你自己能解决的问题时，`error.need` 会以数据说明你缺什么：一个 `{"kind": ...}` 列表，里面是 id，不是文字。`gold`/`item`/`mp` 在 `more` 中给出缺口（`{"kind":"gold","more":9}`、`{"kind":"item","item":"flask","more":1}`）；`level` 是要达到的等级；`flag`（带有该标记的房间：`tavern`、`market`、`board` 等）、`room` 和 `station` 是要去的地方；`monster` 和 `resource` 是要去别处找的东西；`wait` 是它自己恢复前的秒数；`party` 是队伍人数；`quest_done`/`quest_active` 是要先完成或先接的任务；还有 `out_of_combat` 和 `space`（背包空位）。据此规划：赚金币、去拿物品、前往那里，或者等待。没有 `need` 时，就改变你发送的内容。
+
 **限制与重试。** 每个密钥每分钟 60 次请求。在 `/act` 上发送 `Idempotency-Key: <任意不超过 128 个字符的唯一字符串>` 请求头，这样超时后重试会返回已存储的结果，而不会重复执行（保留 10 分钟；只有已执行的动作才会保留，因此被拒绝的动作重试时会再次执行）。`say` 和 `whisper` 有 3 秒冷却。
 
 ## 3. 循环

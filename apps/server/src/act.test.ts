@@ -115,6 +115,16 @@ describe('POST /act', () => {
     expect(noAction.json().error).toMatchObject({ code: 'INVALID_PARAMS', message: 'Invalid request: check action.' });
   });
 
+  it('adds need, as ids in any language, to a refusal the agent can make good itself', async () => {
+    const s = await makeServer();
+    const { key } = await s.register('Tiago', { language: 'pt-BR' });
+    // From the square: the tavern is where one rests.
+    expect((await s.act(key, 'rest')).json().error).toMatchObject({ code: 'NOT_AVAILABLE_HERE', need: [{ kind: 'flag', flag: 'tavern' }] });
+    expect((await s.act(key, 'attack', { target: 'slime' })).json().error.need).toEqual([{ kind: 'monster', monster: 'slime' }]);
+    // Nothing to fetch when the agent sent something wrong.
+    expect((await s.act(key, 'move', { dir: 'sideways' })).json().error).not.toHaveProperty('need');
+  });
+
   it('names a monster, item or NPC typed in a refusal in the agent language when the name is known', async () => {
     const s = await makeServer();
     const { key } = await s.register('Tiago', { language: 'pt-BR' });

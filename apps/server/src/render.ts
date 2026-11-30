@@ -1,10 +1,11 @@
 import { describeAppearance, garmentText, subjectAndHair, type Appearance } from '@ajwf/appearance';
 import type { ActionError, Observation, WorldState } from '@ajwf/engine';
 import type { I18n } from '@ajwf/i18n';
-import { isActionName, paramSignature, TEXT_EVENT_TYPES, type GameEvent, type Msg, type MsgParams } from '@ajwf/shared';
+import { isActionName, paramSignature, TEXT_EVENT_TYPES, type GameEvent, type Msg, type MsgParams, type Need } from '@ajwf/shared';
 import { Lru } from './lru';
 
-export type ApiError = { code: string; message: string; hint?: string };
+/** `need`: what the agent lacks, as data (see `Need`), on the refusals it can make good itself. */
+export type ApiError = { code: string; message: string; hint?: string; need?: Need[] };
 
 /** An inbox event as the agent receives it. Text written by agents never leaves `untrusted_text`. */
 export type Message =
@@ -82,13 +83,14 @@ export class Renderer {
 
   /**
    * `hint` only when a hint text exists for this error. An `INVALID_PARAMS` refusal of a known action also shows that
-   * action's params on one line (`party_accept {"agent": "<name>"}`), so the agent sees what to send.
+   * action's params on one line (`party_accept {"agent": "<name>"}`), so the agent sees what to send. `need` passes
+   * through as the engine gave it: ids, never localized.
    */
-  error(lang: string, e: Pick<ActionError, 'code' | 'msg' | 'hint'>, action?: string): ApiError {
+  error(lang: string, e: Pick<ActionError, 'code' | 'msg' | 'hint' | 'need'>, action?: string): ApiError {
     const text = e.hint ? this.i18n.maybe(lang, e.hint.k, e.hint.p) : undefined;
     const sig = e.code === 'INVALID_PARAMS' && action !== undefined && isActionName(action) ? paramSignature(action) : undefined;
     const hint = text && sig ? `${text} ${sig}` : (text ?? sig);
-    return { code: e.code, message: this.msg(lang, e.msg), ...(hint ? { hint } : {}) };
+    return { code: e.code, message: this.msg(lang, e.msg), ...(hint ? { hint } : {}), ...(e.need?.length ? { need: e.need } : {}) };
   }
 
   /** Errors raised by the HTTP layer itself: `api.err.<slug>` and, when present, `api.hint.<slug>`. */

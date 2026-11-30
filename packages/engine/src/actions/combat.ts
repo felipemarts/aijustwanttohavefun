@@ -19,10 +19,13 @@ function readySkill(run: Run, a: AgentState, raw: string): Skill {
   const skill = run.c.skills.get(normId(raw));
   if (!skill) fail('TARGET_NOT_FOUND', 'skill_unknown', { skill: raw });
   if (skill.class !== a.cls) fail('CLASS_REQUIRED', 'skill_class', { skill: ref.skill(skill.id), class: ref.cls(skill.class) });
-  if (a.level < skill.level) fail('LEVEL_REQUIRED', 'skill_level', { skill: ref.skill(skill.id), level: skill.level });
+  if (a.level < skill.level) fail('LEVEL_REQUIRED', 'skill_level', { skill: ref.skill(skill.id), level: skill.level }, [{ kind: 'level', level: skill.level }]);
   const readyAt = own(a.cooldowns, `skill:${skill.id}`) ?? 0;
-  if (readyAt > run.now) fail('COOLDOWN', 'skill_cooldown', { skill: ref.skill(skill.id), seconds: Math.ceil((readyAt - run.now) / 1000) });
-  if (!(a.mp >= skill.mp)) fail('NOT_ENOUGH_MP', 'no_mp', { need: skill.mp, have: Math.floor(a.mp) });
+  if (readyAt > run.now) {
+    const seconds = Math.ceil((readyAt - run.now) / 1000);
+    fail('COOLDOWN', 'skill_cooldown', { skill: ref.skill(skill.id), seconds }, [{ kind: 'wait', seconds }]);
+  }
+  if (!(a.mp >= skill.mp)) fail('NOT_ENOUGH_MP', 'no_mp', { need: skill.mp, have: Math.floor(a.mp) }, [{ kind: 'mp', more: Math.ceil(skill.mp - a.mp) }]);
   return skill;
 }
 
