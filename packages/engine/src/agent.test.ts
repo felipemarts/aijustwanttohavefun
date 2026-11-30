@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { derive, gainXp } from './agent';
+import { derive, gainXp, vitalsNow } from './agent';
 import { BALANCE, xpToNext } from './balance';
-import { eventsSince } from './observe';
+import { eventsSince, observe } from './observe';
 import { newRun } from './run';
-import { dataOf, keys, makeKit, MIN, narr, SEC } from './testkit';
+import { exportAll } from './snapshot';
+import { dataOf, keys, makeKit, MIN, narr, SEC, type Kit } from './testkit';
+import type { AgentState } from './types';
 
 describe('AP', () => {
   it('regenerates lazily, one point per interval, keeping the remainder and capped at max', () => {
@@ -93,6 +95,34 @@ describe('HP and MP regeneration', () => {
     k.advance(10 * MIN);
     k.refresh(a);
     expect(a.hp).toBeCloseTo(hp + max * BALANCE.regen.hpPerMin * 1.25 * 10 + (max * BALANCE.regen.hpPerMin * 1.25) / 60, 1);
+  });
+});
+
+describe('vitalsNow', () => {
+  /** What `/look` shows the agent at the kit's clock (observe brings the pools up to date first). */
+  const looked = (k: Kit, a: AgentState) => {
+    const { hp, mp, ap } = observe(k.s, a.id, k.ctx()).you;
+    return { hp, mp, ap };
+  };
+
+  it('reads the pools /look would show, mid-fight, after the fight, regenerating and fallen, changing nothing', () => {
+    const k = makeKit();
+    const a = k.add('Pip', 'mage', { room: 'forest.path' });
+    a.hp = 31.4;
+    k.ok(a, 'cast', { skill: 'firebolt', target: 'wolf' });
+    for (const ms of [5 * SEC, BALANCE.combat.engageMs, 3 * MIN + 7 * SEC, 20 * MIN]) {
+      k.advance(ms);
+      const before = JSON.stringify(exportAll(k.s));
+      const v = vitalsNow(k.s, a, k.now);
+      // Read-only: the world is byte-identical after the read.
+      expect(JSON.stringify(exportAll(k.s))).toBe(before);
+      expect(v).toEqual(looked(k, a));
+    }
+    a.hp = 0;
+    a.fallen = { at: k.now, until: k.now + 100 * MIN };
+    k.advance(MIN);
+    expect(vitalsNow(k.s, a, k.now).hp).toEqual([0, k.maxHp(a)]);
+    expect(vitalsNow(k.s, a, k.now)).toEqual(looked(k, a));
   });
 });
 

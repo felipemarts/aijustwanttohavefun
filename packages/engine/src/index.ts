@@ -10,7 +10,7 @@ export { partyHere } from './party';
 export { registerAgent, unregisterAgent, nameAvailable, deactivateAgent, reactivateAgent, blankAgent, type RegisterInput, type RegisterResult } from './register';
 export { createWorld, spawnSlots, refreshResource } from './world';
 export { exportDirty, exportAll, restoreWorld, type Snapshot } from './snapshot';
-export { derive, touch, slotsUsed, capacity, isStackable, shownHp, type Derived } from './agent';
+export { derive, touch, slotsUsed, capacity, isStackable, shownHp, vitalsNow, type Derived, type Vitals } from './agent';
 export { dailyQuests, nextTutorial, questView, questReady } from './quests';
 export { msg, inboxSince, GameError } from './run';
 export { shopBuyPrice, restCost } from './actions/npc';

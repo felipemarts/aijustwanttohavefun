@@ -3,7 +3,7 @@ import { hasOwnKey, own, ref } from '@ajwf/shared';
 import { BALANCE, xpToNext } from './balance';
 import { assertAmount, covers, stockAdd, stockTake } from './ledger';
 import { emit, markAgent, msg, tell, type Run } from './run';
-import type { AgentState, Buff, EquipSlot, Stack } from './types';
+import type { AgentState, Buff, EquipSlot, Stack, WorldState } from './types';
 import { applyLibrary } from './unlocks';
 import { relocate } from './world';
 
@@ -119,20 +119,44 @@ function regenerated(cur: number, max: number, perMin: number, a: AgentState, no
 }
 
 /**
+ * How long `touch` would let the agent's HP and MP regenerate at `now`: 0 while fallen or still fighting a monster
+ * that is there, otherwise since the last update or the end of the fight, whichever is later.
+ */
+function regenMs(s: WorldState, a: AgentState, now: number): number {
+  if (a.fallen || !(now > a.regenAt)) return 0;
+  let from = a.regenAt;
+  if (a.combat) {
+    const mon = a.combat.mon;
+    if (a.combat.until <= now) from = Math.max(from, a.combat.until);
+    else if (s.rooms.get(a.room)?.monsters.some((m) => m.uid === mon)) return 0;
+  }
+  return Math.max(0, now - from);
+}
+
+/**
  * The HP `touch` would bring an agent to right now, without changing anything: for checks made on another agent
  * before an action decides to go ahead (a refused action must leave the world as it was).
  */
 export function hpNow(run: Run, a: AgentState): number {
-  const now = run.now;
-  if (a.fallen || !(now > a.regenAt)) return a.hp;
-  let regenFrom = a.regenAt;
-  if (a.combat) {
-    const mon = a.combat.mon;
-    if (a.combat.until <= now) regenFrom = Math.max(regenFrom, a.combat.until);
-    else if (run.s.rooms.get(a.room)?.monsters.some((m) => m.uid === mon)) return a.hp;
-  }
-  const dt = now - regenFrom;
-  return dt > 0 ? regenerated(a.hp, derive(run.c, a, now).maxHp, BALANCE.regen.hpPerMin, a, now, dt) : a.hp;
+  const dt = regenMs(run.s, a, run.now);
+  return dt > 0 ? regenerated(a.hp, derive(run.c, a, run.now).maxHp, BALANCE.regen.hpPerMin, a, run.now, dt) : a.hp;
+}
+
+/** HP, MP and AP as current and max, the way `/look` shows them to the agent itself. */
+export type Vitals = { hp: [number, number]; mp: [number, number]; ap: [number, number] };
+
+/**
+ * The pools `touch` would bring an agent to at `now`, read without changing anything (the public read of another
+ * agent's vitals must leave the world as it was): the same numbers `observe` shows after its `touch`.
+ */
+export function vitalsNow(s: WorldState, a: AgentState, now: number): Vitals {
+  const B = BALANCE;
+  const d = derive(s.content, a, now);
+  const dt = regenMs(s, a, now);
+  const hp = dt > 0 ? regenerated(a.hp, d.maxHp, B.regen.hpPerMin, a, now, dt) : a.hp;
+  const mp = dt > 0 ? regenerated(a.mp, d.maxMp, B.regen.mpPerMin, a, now, dt) : a.mp;
+  const ap = a.ap >= B.ap.max ? a.ap : Math.min(B.ap.max, a.ap + Math.max(0, Math.floor((now - a.apAt) / B.ap.regenMs)));
+  return { hp: [a.fallen ? 0 : Math.max(1, Math.ceil(hp)), d.maxHp], mp: [Math.floor(mp), d.maxMp], ap: [ap, B.ap.max] };
 }
 
 /** HP as shown to players: whole numbers, never 0 while standing. */
