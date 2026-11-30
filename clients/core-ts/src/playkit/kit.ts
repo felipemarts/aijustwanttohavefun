@@ -44,6 +44,7 @@ export type Config = {
     blockedCodes: string[];
     blockedTurns: number;
     boardFlag: string;
+    townHallFlag: string;
   };
   /** Playkit v2 (README 10.3): when the character talks, and how its lines are kept apart. */
   speech: {

@@ -31,6 +31,7 @@ type PlannerConfig struct {
 	BlockedCodes       []string `json:"blockedCodes"`
 	BlockedTurns       int      `json:"blockedTurns"`
 	BoardFlag          string   `json:"boardFlag"`
+	TownHallFlag       string   `json:"townHallFlag"`
 }
 
 // SpeechConfig mirrors playkit.json "speech".
@@ -699,6 +700,17 @@ func (p *planner) next() (MenuAction, bool, string) {
 				if o, ok := p.fix("journal", nil, "next step: write in your journal"); ok {
 					return o, ok, "journal: write what you did today" + tag
 				}
+			case "contribute":
+				if ids := p.projectsHere(); len(ids) > 0 {
+					if o, ok := p.tokenContribution(ids); ok {
+						return o, ok, "contribute 1 gold to " + joinList(ids) + tag
+					}
+				}
+				if room := p.nearestFlag(p.k.Planner.TownHallFlag); room != "" && room != n.here {
+					if o, ok, text := p.goTowards(room, ", then contribute 1 gold to a village project"+tag); ok {
+						return o, ok, text
+					}
+				}
 			}
 			tpl, ok := p.k.StepHints[do]
 			if !ok {
@@ -900,6 +912,41 @@ func (p *planner) tokenTrade(others []string) (MenuAction, bool) {
 	props.Set("want", jv.Obj("type", jv.Str("object"), "properties", jv.Obj(), "additionalProperties", jv.BoolV(false)))
 	o.Params.Set("properties", props)
 	o.Signatures = []string{Signature("trade_offer", o.Params)}
+	return o, true
+}
+
+// projectsHere: the projects open to contributions here (the site's own project, or the town hall's list).
+func (p *planner) projectsHere() []string {
+	room := jvRoom(p.obs)
+	var ids []string
+	if pr, ok := room.Get("project"); ok && pr.Kind == jv.Object && !pr.Has("done") {
+		ids = append(ids, str(pr, "id"))
+	}
+	if ps, ok := room.Get("projects"); ok {
+		for _, x := range ps.A {
+			ids = append(ids, str(x, "id"))
+		}
+	}
+	return ids
+}
+
+// tokenContribution: the contribute step's option, 1 gold to a project here (no items). Like the token trade, it is
+// the gift the character surely has. false without gold.
+func (p *planner) tokenContribution(ids []string) (MenuAction, bool) {
+	you, _ := p.obs.Get("you")
+	if gold, _ := you.Get("gold"); gold.N < 1 {
+		return MenuAction{}, false
+	}
+	o, ok := p.fix("contribute", [][2]any{{"project", ids}}, "next step: contribute 1 gold to a village project here")
+	if !ok {
+		return o, false
+	}
+	props, _ := o.Params.Get("properties")
+	props.Delete("items")
+	props.Set("gold", jv.Obj("type", jv.Str("integer"), "enum", jv.Arr(jv.Int(1))))
+	o.Params.Set("properties", props)
+	o.Params.Set("required", jv.StrArr([]string{"project", "gold"}))
+	o.Signatures = []string{Signature("contribute", o.Params)}
 	return o, true
 }
 

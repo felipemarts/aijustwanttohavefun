@@ -674,6 +674,11 @@ observations and `code` the game's error code of a refused action:
      notice board"), text `board_post on the notice board here` + tag; else goTo(nearest(`boardFlag`), `, then
      board_post on its notice board` + tag);
    - `journal`: `journal` ("next step: write in your journal"), text `journal: write what you did today` + tag;
+   - `contribute`: the projects here (`room.project.id` when it is not `done`, then each `room.projects[].id`); with
+     some and `you.gold` >= 1, the token contribution: `contribute{project}` fixed to them, `items` removed, `gold`
+     replaced by `{"type":"integer","enum":[1]}` and `required` set to `["project","gold"]` ("next step: contribute 1
+     gold to a village project here"), text `contribute 1 gold to <ids>` + tag; else goTo(nearest(
+     `planner.townHallFlag`), `, then contribute 1 gold to a village project` + tag);
    - otherwise the step hint text (as 5.5) + tag, no option.
    *elsewhere*(known, then): known room, else `placeIn(told text of this quest)`; when it is a room other than here
    and goTo works: that. When it is the current room (and the step is not `talk`): stay: `attack{target:
@@ -716,7 +721,7 @@ v1 is the state of this folder before `version` 2.0.0 (it already had `alwaysOff
 
 - `playkit.json`: `version` 2.0.0; new section `planner` (`menuSize`, `ownerMenuSize`, `fleeBelow`, `recoverBelow`,
   `potionBelow`, `recoverWaitSeconds`, `healingItems`, `healSkills`, `restFlag`, `visitWindow`, `visitMax`,
-  `deaths`, `safeAccepts`, `fallback`, `blockedCodes`, `blockedTurns`, `boardFlag`) and section `speech` (`actions`, `remember`, `similar`, `opener`, `maxUnanswered`,
+  `deaths`, `safeAccepts`, `fallback`, `blockedCodes`, `blockedTurns`, `boardFlag`, `townHallFlag`) and section `speech` (`actions`, `remember`, `similar`, `opener`, `maxUnanswered`,
   `quietTurns`, `addressedTurns`, `promptAfter`, `examples` per language, `politeMarkers`).
 - Rules: the planner (10.2) replaces the legal menu by a curated one, with the modes fallen, survive (low HP or an
   outclassed opponent), fight, recover and normal; `buildTurn` returns `mode` and `end`; menu entries carry `label`
@@ -727,7 +732,7 @@ v1 is the state of this folder before `version` 2.0.0 (it already had `alwaysOff
   similarity and opener refusals against recent lines and the tone examples (10.3); navigation over the public map with danger,
   deaths and visit limits (10.5); `observeProbe`, `toProbe`, `parseWorldMap`, `words`; `observe` records danger and room names; gated exits
   learnt in `track` and kept off routes; `placeIn` also by remembered room names; next steps for `friend`, `party`,
-  `trade` (the token trade of 1 gold), `board_post` and `journal`; `trade_accept` offered after the safe accepts;
+  `trade` (the token trade of 1 gold), `board_post`, `journal` and `contribute` (the token contribution of 1 gold); `trade_accept` offered after the safe accepts;
   numeric enums shaped without quotes in signatures.
 - Memory gains `visits`, `deaths`, `said`, `speech {unanswered, quiet}`, `addressed {from, kind, text, age}`,
   `outcomes`, `noProgress`, `lost`, `blocked`, `world.danger` and `world.names`. Turn input gains `map`. `playkit.json` gains `stuck` and

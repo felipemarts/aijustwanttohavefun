@@ -415,6 +415,19 @@ class Planner {
             if (o) return { option: o, text: `journal: write what you did today${tag}` };
             break;
           }
+          case 'contribute': {
+            const ids = this.projectsHere();
+            if (ids.length > 0) {
+              const o = this.tokenContribution(ids);
+              if (o) return { option: o, text: `contribute 1 gold to ${joinList(ids)}${tag}` };
+            }
+            const room = this.nearestFlag(this.kit.config.planner.townHallFlag);
+            if (room !== '' && room !== n.here) {
+              const g = this.goTowards(room, `, then contribute 1 gold to a village project${tag}`);
+              if (g.option) return g;
+            }
+            break;
+          }
         }
         const hints = this.kit.config.stepHints;
         const tpl = Object.prototype.hasOwnProperty.call(hints, doo) ? hints[doo]! : `${doo} {target}`;
@@ -484,6 +497,28 @@ class Planner {
     props.set('give', obj(['type', 'object'], ['properties', obj(['gold', obj(['type', 'integer'], ['enum', [1]])])], ['required', ['gold']], ['additionalProperties', false]));
     props.set('want', obj(['type', 'object'], ['properties', obj()], ['additionalProperties', false]));
     return { ...o, signatures: [signature('trade_offer', o.params)] };
+  }
+
+  /** The projects open to contributions here (the site's own project, or the town hall's list). */
+  projectsHere(): string[] {
+    const room = roomOf(this.obs);
+    const ids: string[] = [];
+    const pr = get(room, 'project');
+    if (isObj(pr) && !has(pr, 'done')) ids.push(str(pr, 'id'));
+    for (const x of arr(get(room, 'projects'))) ids.push(str(x, 'id'));
+    return ids;
+  }
+
+  /** The contribute step's option, 1 gold to a project here (no items): the gift the character surely has. null without gold. */
+  tokenContribution(ids: string[]): MenuAction | null {
+    if (num(get(get(this.obs, 'you'), 'gold')) < 1) return null;
+    const o = this.fix('contribute', [['project', ids]], 'next step: contribute 1 gold to a village project here');
+    if (!o) return null;
+    const props = get(o.params, 'properties') as JObj;
+    props.delete('items');
+    props.set('gold', obj(['type', 'integer'], ['enum', [1]]));
+    (o.params as JObj).set('required', ['project', 'gold']);
+    return { ...o, signatures: [signature('contribute', o.params)] };
   }
 
   /** The current room's flags include flag. */
