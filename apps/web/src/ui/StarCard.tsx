@@ -80,7 +80,10 @@ function useStarVitals(name: string | null): ShownVitals | null {
 
 type VitalKey = 'hp' | 'mp' | 'xp' | 'ap';
 
-/** HP, MP, XP to the next level and AP as stepped pixel bars; a pool nothing told yet is left out. */
+/**
+ * HP, MP and XP to the next level as stepped pixel bars; a pool nothing told yet is left out. AP is not shown: with the
+ * stream's generous AP it says nothing to a viewer (the route still carries it).
+ */
 function StarVitals({ name, v, level }: { name: string; v: ShownVitals; level: number | null }) {
   const tr = useT();
   const n = (x: number) => fmtInt(tr.lang, Math.floor(x));
@@ -97,7 +100,6 @@ function StarVitals({ name, v, level }: { name: string; v: ShownVitals; level: n
     const next = (v.lvl ?? level ?? 0) + 1;
     rows.push({ key: 'xp', pool: v.xp, text: tr.t('ui.director.vitals.xp_pct', { pct }), aria: tr.t('ui.director.vitals.xp_aria', { pct, level: next }) });
   }
-  plain('ap', v.ap);
   if (!rows.length) return null;
   return (
     <div className="star-vitals" role="group" aria-label={tr.t('ui.director.vitals.label', { name })}>
