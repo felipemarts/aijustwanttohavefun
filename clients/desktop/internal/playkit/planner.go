@@ -675,7 +675,11 @@ func (p *planner) next() (MenuAction, bool, string) {
 			case "friend", "party", "trade":
 				action, param := socialStep[do][0], socialStep[do][1]
 				if others := p.others(); len(others) > 0 {
-					if o, ok := p.fix(action, [][2]any{{param, others}}, "next step: "+action+" someone here"); ok {
+					o, ok := p.fix(action, [][2]any{{param, others}}, "next step: "+action+" someone here")
+					if do == "trade" {
+						o, ok = p.tokenTrade(others)
+					}
+					if ok {
 						return o, ok, action + " with " + joinList(others) + tag
 					}
 				}
@@ -827,6 +831,11 @@ func (k *Kit) BuildPlan(base Menu, in TurnInput) Plan {
 			break
 		}
 	}
+	// A trade offered to the character: on the menu, not taken for it (it may be a bad deal); the prompt shows its terms.
+	if o, ok := p.base.findOne("trade_accept"); ok {
+		o.Label = "accept a trade offered to you (its terms are under \"Waiting for your answer\")"
+		p.add(o, ok)
+	}
 	// With a concrete next step on the menu, no fight for XP and no exploring next to it: small models take the
 	// detour.
 	if fair, _ := Source("fair_monsters", obs, me); len(fair) > 0 && !p.has("attack") && !hasNext {
@@ -871,6 +880,27 @@ func (k *Kit) BuildPlan(base Menu, in TurnInput) Plan {
 		}
 	}
 	return Plan{Mode: "normal", Menu: p.opts, Next: nextText, Lost: p.lost}
+}
+
+// tokenTrade: the trade step's option, a gift of 1 gold to someone here (give fixed, want nothing). Any partner can
+// accept it and an accepted trade counts for both; a small model left to fill give and want offers what it does not
+// carry. false without gold.
+func (p *planner) tokenTrade(others []string) (MenuAction, bool) {
+	you, _ := p.obs.Get("you")
+	if gold, _ := you.Get("gold"); gold.N < 1 {
+		return MenuAction{}, false
+	}
+	o, ok := p.fix("trade_offer", [][2]any{{"to", others}}, "next step: offer someone here 1 gold (they accept, the trade counts for both)")
+	if !ok {
+		return o, false
+	}
+	props, _ := o.Params.Get("properties")
+	props.Set("give", jv.Obj("type", jv.Str("object"), "properties", jv.Obj("gold", jv.Obj("type", jv.Str("integer"), "enum", jv.Arr(jv.Int(1)))),
+		"required", jv.StrArr([]string{"gold"}), "additionalProperties", jv.BoolV(false)))
+	props.Set("want", jv.Obj("type", jv.Str("object"), "properties", jv.Obj(), "additionalProperties", jv.BoolV(false)))
+	o.Params.Set("properties", props)
+	o.Signatures = []string{Signature("trade_offer", o.Params)}
+	return o, true
 }
 
 // roomHas: the current room's flags include flag.

@@ -374,7 +374,10 @@ function shape(node: JV | undefined, field: string): string {
     return nonNull.length < variants.length ? `${first}|null` : first;
   }
   const en = get(node, 'enum');
-  if (Array.isArray(en)) return `"${en.map((e) => (typeof e === 'string' ? e : canon(e))).join('|')}"`;
+  if (Array.isArray(en)) {
+    const parts = en.map((e) => (typeof e === 'string' ? e : canon(e))).join('|');
+    return en.length > 0 && en.every((e) => typeof e === 'number') ? parts : `"${parts}"`;
+  }
   switch (text(get(node, 'type'))) {
     case 'string':
       if (text(get(node, 'pattern')).includes('[0-9a-fA-F]{6}')) return '"#rrggbb"';

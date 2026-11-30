@@ -172,7 +172,8 @@ know the narrowing), by the same rules as the server's `packages/shared/src/sign
 - not an object: `<field>`;
 - with `anyOf`: the object variants; the first whose `type` is not `null` is shaped; `|null` is appended when some
   variant is `null`;
-- with `enum`: `"` + the values joined with `|` + `"` (strings as is, others with `canon`);
+- with `enum`: `"` + the values joined with `|` + `"` (strings as is, others with `canon`); when every value is a
+  number, the values joined with `|` without the quotes;
 - `type` string: `"#rrggbb"` when `pattern` contains `[0-9a-fA-F]{6}`; `"<name>"` for the fields `agent`, `to`,
   `candidate`; else `"<field>"`;
 - `type` integer or number: `<field>`;
@@ -562,7 +563,9 @@ With `frac` = `you.hp[0] / you.hp[1]` (1 when unknown), `fight` = `text(you.in_c
    1. the reply option (10.3); else, when speech is allowed (10.3) and `speech.quiet` >= `speech.promptAfter`, `say`
       ("you have been quiet: say something to <names here> in <language_name> (name who you talk to)");
    2. the next step (10.5), when it is a concrete option;
-   3. the first of `planner.safeAccepts` (`party_accept`, `friend_accept`) on L;
+   3. the first of `planner.safeAccepts` (`party_accept`, `friend_accept`) on L; then `trade_accept` when it is on
+      L ("accept a trade offered to you (its terms are under "Waiting for your answer")"): offered, never taken for
+      the character, since a trade can be a bad deal;
    4. only when there is no next-step option: `attack{target: fair_monsters}` ("fight for XP") unless an attack is
       already on the menu;
    5. `say` ("talk to the people here: <names>, in <language_name> (name who you talk to)") when speech is allowed and no say is on the menu yet;
@@ -658,8 +661,12 @@ observations and `code` the game's error code of a refused action:
    - `equip`: `equip{item:[target]}`;
    - `shop_buy` with shops here: `shop_buy{npc: shops, item:[target]}`;
    - `friend`, `party`, `trade`: with other agents in the room (`room.agents` names other than the character's):
-     `friend_request{agent}`, `party_invite{agent}` or `trade_offer{to}` fixed to them ("next step: <action>
-     someone here"), text `<action> with <names>` + tag; else *meet*: goTo(nearest(`restFlag`), `, where people
+     `friend_request{agent}` or `party_invite{agent}` fixed to them ("next step: <action> someone here"); for
+     `trade`, when `you.gold` >= 1, the token trade: `trade_offer{to}` fixed to them with `give` replaced by
+     `{"type":"object","properties":{"gold":{"type":"integer","enum":[1]}},"required":["gold"],"additionalProperties":false}`
+     and `want` by `{"type":"object","properties":{},"additionalProperties":false}` ("next step: offer someone here
+     1 gold (they accept, the trade counts for both)"): any partner can accept it, and a small model left to fill
+     give and want offers what it does not carry; text `<action> with <names>` + tag; else *meet*: goTo(nearest(`restFlag`), `, where people
      gather, then <action> someone` + tag); in that room already, the fallback ("next step: wait here for someone
      to <action> someone with"), text `nobody here yet: wait in <room> for someone to come by, then <action>
      someone` + tag;
@@ -720,7 +727,8 @@ v1 is the state of this folder before `version` 2.0.0 (it already had `alwaysOff
   similarity and opener refusals against recent lines and the tone examples (10.3); navigation over the public map with danger,
   deaths and visit limits (10.5); `observeProbe`, `toProbe`, `parseWorldMap`, `words`; `observe` records danger and room names; gated exits
   learnt in `track` and kept off routes; `placeIn` also by remembered room names; next steps for `friend`, `party`,
-  `trade`, `board_post` and `journal`.
+  `trade` (the token trade of 1 gold), `board_post` and `journal`; `trade_accept` offered after the safe accepts;
+  numeric enums shaped without quotes in signatures.
 - Memory gains `visits`, `deaths`, `said`, `speech {unanswered, quiet}`, `addressed {from, kind, text, age}`,
   `outcomes`, `noProgress`, `lost`, `blocked`, `world.danger` and `world.names`. Turn input gains `map`. `playkit.json` gains `stuck` and
   `engine` (10.8). `thought` and `note` are clipped with `clipWords`.

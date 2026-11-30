@@ -392,7 +392,7 @@ class Planner {
             const [action, param] = SOCIAL_STEP[doo]!;
             const others = this.others();
             if (others.length > 0) {
-              const o = this.fix(action, [[param, others]], `next step: ${action} someone here`);
+              const o = doo === 'trade' ? this.tokenTrade(others) : this.fix(action, [[param, others]], `next step: ${action} someone here`);
               if (o) return { option: o, text: `${action} with ${joinList(others)}${tag}` };
             }
             return this.meet(`${action} someone`, tag);
@@ -469,6 +469,21 @@ class Planner {
       if (str(m, 'id') === fight) return num(get(m, 'lvl')) > lvl + this.kit.lim('monsterLevelGap');
     }
     return false;
+  }
+
+  /**
+   * The trade step's option, a gift of 1 gold to someone here (give fixed, want nothing). Any partner can accept it and
+   * an accepted trade counts for both; a small model left to fill give and want offers what it does not carry. null
+   * without gold.
+   */
+  tokenTrade(others: string[]): MenuAction | null {
+    if (num(get(get(this.obs, 'you'), 'gold')) < 1) return null;
+    const o = this.fix('trade_offer', [['to', others]], 'next step: offer someone here 1 gold (they accept, the trade counts for both)');
+    if (!o) return null;
+    const props = get(o.params, 'properties') as JObj;
+    props.set('give', obj(['type', 'object'], ['properties', obj(['gold', obj(['type', 'integer'], ['enum', [1]])])], ['required', ['gold']], ['additionalProperties', false]));
+    props.set('want', obj(['type', 'object'], ['properties', obj()], ['additionalProperties', false]));
+    return { ...o, signatures: [signature('trade_offer', o.params)] };
   }
 
   /** The current room's flags include flag. */
@@ -620,6 +635,8 @@ export function buildPlan(kit: Kit, base: Menu, input: TurnInput): Plan {
   const hasNext = p.add(option);
   if (talkFirst !== '' && nextText !== '') nextText = talkFirst + nextText;
   for (const a of pl.safeAccepts) if (p.add(findOne(base, a))) break;
+  // A trade offered to the character: on the menu, not taken for it (it may be a bad deal); the prompt shows its terms.
+  p.add(labelled(findOne(base, 'trade_accept'), 'accept a trade offered to you (its terms are under "Waiting for your answer")'));
   // With a concrete next step on the menu, no fight for XP and no exploring next to it: small models take the detour.
   const fair = source(kit, 'fair_monsters', obs, me) ?? [];
   if (fair.length > 0 && !p.has('attack') && !hasNext) p.add(p.fix('attack', [['target', fair]], 'fight for XP'));

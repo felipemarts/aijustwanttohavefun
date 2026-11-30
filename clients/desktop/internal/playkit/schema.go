@@ -549,12 +549,17 @@ func shape(node jv.Value, field string) string {
 	}
 	if enum, ok := node.Get("enum"); ok && enum.Kind == jv.Array {
 		parts := make([]string, len(enum.A))
+		numbers := len(enum.A) > 0
 		for i, e := range enum.A {
 			if e.Kind == jv.String {
 				parts[i] = e.S
 			} else {
 				parts[i] = jv.Canon(e)
 			}
+			numbers = numbers && e.Kind == jv.Number
+		}
+		if numbers {
+			return strings.Join(parts, "|")
 		}
 		return `"` + strings.Join(parts, "|") + `"`
 	}
