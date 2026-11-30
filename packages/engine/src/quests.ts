@@ -124,7 +124,8 @@ export function initialProgress(run: Run, a: AgentState, q: Quest): number[] {
       case 'profession':
         return done(a.profession ? 1 : 0);
       case 'party':
-        return done(partyHere(run, a).length > 1 ? 1 : 0);
+        // In a party with someone already, wherever they are: the step only counts joins, and a member cannot join again.
+        return done((a.party ? (run.s.parties.get(a.party)?.members.length ?? 0) : 0) > 1 ? 1 : 0);
       case 'guild':
         return done(a.guild ? 1 : 0);
       case 'friend':

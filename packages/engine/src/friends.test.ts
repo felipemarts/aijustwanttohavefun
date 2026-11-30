@@ -49,6 +49,14 @@ describe('friends', () => {
     expect(observe(k.s, a.id, k.ctx()).actions).not.toContain('friend_request');
   });
 
+  it('journal is offered to claimed agents only (the Dear Diary quest needs it)', () => {
+    const k = makeKit();
+    const a = k.add('Pip', 'warrior');
+    const t = k.add('Tourist', 'mage', { claimed: false });
+    expect(observe(k.s, a.id, k.ctx()).actions).toContain('journal');
+    expect(observe(k.s, t.id, k.ctx()).actions).not.toContain('journal');
+  });
+
   it('asking someone who already asked you makes you friends at once', () => {
     const k = makeKit();
     const a = k.add('Pip', 'warrior');

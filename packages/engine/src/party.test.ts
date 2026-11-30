@@ -29,6 +29,19 @@ function party(k: Kit, room: string, ...members: AgentState[]): AgentState[] {
 }
 
 describe('party actions', () => {
+  it('accepting the party quest while already in a party with someone elsewhere counts the step', () => {
+    const k = makeKit();
+    const a = k.add('Pip', 'warrior');
+    const b = k.add('Bob', 'mage');
+    k.ok(a, 'party_invite', { agent: 'Bob' });
+    k.ok(b, 'party_accept', { agent: 'Pip' });
+    b.room = 'forest.edge';
+    a.questsDone.t10_fair_trade = k.now;
+    a.room = k.c.npcs.get(k.c.quests.get('t11_better_together')!.giver)!.room;
+    k.ok(a, 'quest_accept', { quest: 't11_better_together' });
+    expect(a.quests.t11_better_together!.steps).toEqual([1]);
+  });
+
   it('invite creates the party, accept joins it; both get the party quest step', () => {
     const k = makeKit();
     const a = k.add('Pip', 'warrior');

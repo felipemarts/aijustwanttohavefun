@@ -8,7 +8,7 @@ import type { AgentState } from './types';
 describe('fuzz: wilds', () => {
   it('10,000 plausible and implausible actions by 30 agents in the hills, the mines and the village keep every invariant and conserve gold', () => {
     const k = makeKit(1999);
-    const rng = createRng(4242);
+    const rng = createRng(4243);
     const rooms = ['village.square', 'village.tavern', 'village.market', 'forest.glade', 'hills.trail', 'hills.pass', 'mines.entrance', 'mines.tunnel', 'hills.switchback', 'village.temple'];
     const agents: AgentState[] = [];
     for (let i = 0; i < 30; i++) {

@@ -266,6 +266,8 @@ function contextActions(run: Run, a: AgentState, o: Observation['room'], pending
     const leader = g && g.leader !== a.id && g.officers.includes(a.id) ? run.s.agents.get(g.leader) : undefined;
     if (leader && (leader.status !== 'active' || run.now - leader.lastActiveAt >= BALANCE.coup.inactiveMs)) out.push('guild_vote_coup');
   }
+  // The journal is the owner's diary (claimed only); the Dear Diary quest asks for an entry.
+  if (a.claimed) out.push('journal');
   out.push('say', 'emote', 'whisper', 'inventory', 'quest_list');
   return out;
 }
