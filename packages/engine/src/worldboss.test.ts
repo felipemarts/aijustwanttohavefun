@@ -150,6 +150,23 @@ describe('boss mechanics with a real party', () => {
     return a;
   }
 
+  it("a boss's sweep shows on every fighter it hits, each with their own HP", () => {
+    const k = makeKit(11);
+    const war = geared(k, 'Brak', 'warrior');
+    const mage = geared(k, 'Ilsa', 'mage');
+    k.ok(mage, 'attack', { target: 'the_hollow_regent' });
+    mage.hp = k.maxHp(mage);
+    const r = k.ok(war, 'attack', { target: 'the_hollow_regent' });
+    const hits = r.events.filter((e) => e.type === 'monster_hit');
+    expect(hits.map((e) => [e.actor, e.payload.sweep === true])).toEqual([
+      [war.id, false],
+      [mage.id, true],
+    ]);
+    expect(hits[0]!.payload).toMatchObject({ mon: 'the_hollow_regent', dmg: narr(r, 'n.monster_hits')!.dmg, hp: Math.ceil(war.hp), max: k.maxHp(war) });
+    expect(hits[1]!.payload).toMatchObject({ mon: 'the_hollow_regent', hp: Math.ceil(mage.hp), max: k.maxHp(mage) });
+    expect(Number(hits[1]!.payload.dmg)).toBe(k.maxHp(mage) - Math.ceil(mage.hp));
+  });
+
   it('the Hollow Regent crushes a lone agent; a taunting Warrior and a healing Cleric keep a party standing', () => {
     const lone = makeKit(11);
     const solo = geared(lone, 'Loner', 'warrior');

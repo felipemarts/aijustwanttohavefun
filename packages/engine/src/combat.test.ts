@@ -81,6 +81,33 @@ describe('attack', () => {
     expect(r.events.map((e) => e.type)).toContain('attack');
   });
 
+  it("the monster's blow is a room event for spectators: kind, damage, HP left and max, no narration, no inbox", () => {
+    const k = makeKit();
+    const a = k.add('Pip', 'warrior', { room: 'forest.edge' });
+    const b = k.add('Bob', 'mage', { room: 'forest.edge' });
+    const r = k.ok(a, 'attack', { target: 'slime' });
+    const back = narr(r, 'n.monster_hits')!;
+    const hits = r.events.filter((e) => e.type === 'monster_hit');
+    expect(hits).toHaveLength(1);
+    const ev = hits[0]!;
+    expect(ev).toMatchObject({ visibility: 'room', roomId: 'forest.edge', actor: a.id, target: mon(k, 'forest.edge', 'slime').uid });
+    expect(ev.payload).toEqual({ mon: 'slime', dmg: back.dmg, hp: Math.ceil(a.hp), max: k.maxHp(a) });
+    // Not a log line (no `m`), and in nobody's inbox: the victim was told in its narration.
+    for (const x of [a, b]) expect(k.s.inboxes.get(x.id)?.buf ?? []).not.toContain(ev);
+  });
+
+  it('a blow that fells the agent reports 0 HP left, before the fall', () => {
+    const k = makeKit();
+    const a = k.add('Pip', 'warrior', { room: 'forest.edge' });
+    a.hp = 1;
+    const r = k.ok(a, 'attack', { target: 'slime' });
+    expect(a.fallen).not.toBeNull();
+    const types = r.events.map((e) => e.type);
+    expect(types.indexOf('monster_hit')).toBeGreaterThanOrEqual(0);
+    expect(types.indexOf('monster_hit')).toBeLessThan(types.indexOf('fallen'));
+    expect(r.events.find((e) => e.type === 'monster_hit')!.payload).toMatchObject({ hp: 0 });
+  });
+
   it('crits with a lucky roll', () => {
     const k = makeKit();
     const a = k.add('Pip', 'warrior', { room: 'forest.edge' });
@@ -335,6 +362,9 @@ describe('skills', () => {
     const hit = r.events.find((e) => e.type === 'hit')!;
     expect(hit.actor).toBe(w.id);
     expect(k.s.inboxes.get(w.id)!.buf).toContain(hit);
+    // Spectators see the blow land on the warrior.
+    const seen = r.events.filter((e) => e.type === 'monster_hit');
+    expect(seen.map((e) => [e.actor, e.payload.dmg])).toEqual([[w.id, other.dmg]]);
     // When the taunt runs out the attacker takes the blows again.
     k.advance(46 * SEC);
     const r2 = k.ok(g, 'attack', { target: m.uid });

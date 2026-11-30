@@ -123,6 +123,22 @@ export function hurt(run: Run, victim: AgentState, dmg: number, by: string): voi
   if (victim.hp <= 0) fall(run, victim, by);
 }
 
+/**
+ * A monster's blow on an agent, for spectators: the damage number over the agent and the star card's HP bar. It has
+ * no narration (`m`), so it is no log line and nothing in the chronicle counts it, and no inbox gets it: the victim
+ * hears of the blow through `n.monster_hits` or the private `hit`. Emitted before `hurt`, so it comes before a
+ * `fallen`; `hp` is what the victim has left as `/look` shows it (0 when the blow fells them).
+ */
+function monsterHit(run: Run, roomId: string, victim: AgentState, m: MonsterInst, dmg: number, maxHp: number, sweep: boolean): void {
+  const left = victim.hp - dmg;
+  emit(run, 'monster_hit', {
+    room: roomId,
+    actor: victim.id,
+    target: m.uid,
+    data: { mon: m.kind, dmg, hp: left > 0 ? Math.max(1, Math.ceil(left)) : 0, max: maxHp, ...(sweep ? { sweep: true } : {}) },
+  });
+}
+
 /** The monster answers the blow: it hits whoever taunted it, otherwise the attacker. Bosses also sweep the room. */
 export function retaliate(run: Run, a: AgentState, m: MonsterInst): void {
   const kind = run.c.monsters.get(m.kind)!;
@@ -136,22 +152,26 @@ export function retaliate(run: Run, a: AgentState, m: MonsterInst): void {
   if (victim !== a) touch(run, victim);
   const crush = fighters.length <= 1 ? kind.solo_crush : 1;
   const by = ref.mon(m.kind);
-  const { dmg } = rollDamage(run, kind.atk, crush, derive(run.c, victim, run.now).def);
+  const vd = derive(run.c, victim, run.now);
+  const { dmg } = rollDamage(run, kind.atk, crush, vd.def);
   victim.combat = { mon: m.uid, until: run.now + BALANCE.combat.engageMs };
   if (victim === a) tell(run, 'n.monster_hits', { mon: by, dmg });
   else {
     tell(run, 'n.monster_hits_other', { mon: by, name: victim.name, dmg });
     emit(run, 'hit', { room: a.room, actor: victim.id, vis: 'private', to: [victim.id], m: msg('ev.monster_hits_you', { mon: by, dmg }), data: { dmg } });
   }
+  monsterHit(run, a.room, victim, m, dmg, vd.maxHp, false);
   hurt(run, victim, dmg, by);
 
   if (kind.aoe > 0) {
     for (const b of fighters) {
       if (b === victim || b.fallen) continue;
       if (b !== a) touch(run, b);
-      const sweep = rollDamage(run, kind.aoe, 1, derive(run.c, b, run.now).def * 0.5).dmg;
+      const bd = derive(run.c, b, run.now);
+      const sweep = rollDamage(run, kind.aoe, 1, bd.def * 0.5).dmg;
       if (b === a) tell(run, 'n.boss_sweep', { mon: by, dmg: sweep });
       else emit(run, 'hit', { room: a.room, actor: b.id, vis: 'private', to: [b.id], m: msg('ev.boss_sweep_you', { mon: by, dmg: sweep }), data: { dmg: sweep } });
+      monsterHit(run, a.room, b, m, sweep, bd.maxHp, true);
       hurt(run, b, sweep, by);
     }
   }
