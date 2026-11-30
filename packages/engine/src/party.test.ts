@@ -29,6 +29,24 @@ function party(k: Kit, room: string, ...members: AgentState[]): AgentState[] {
 }
 
 describe('party actions', () => {
+  it('two agents who invited each other: the one who accepts leaves their party of one', () => {
+    const k = makeKit();
+    const a = k.add('Pip', 'warrior');
+    const b = k.add('Bob', 'mage');
+    k.ok(a, 'party_invite', { agent: 'Bob' });
+    k.ok(b, 'party_invite', { agent: 'Pip' });
+    const solo = b.party!;
+    k.ok(b, 'party_accept', { agent: 'Pip' });
+    expect(b.party).toBe(a.party);
+    expect(k.s.parties.has(solo)).toBe(false);
+    expect(k.s.parties.get(a.party!)!.members).toEqual([a.id, b.id]);
+    expect(checkInvariants(k.s, k.now)).toEqual([]);
+    // A real party is left only by party_leave: an invite still waiting cannot pull a member out of it.
+    const c = k.add('Cyd', 'rogue');
+    a.partyInvites[c.id] = k.now + MIN;
+    expect(errKey(k.act(a, 'party_accept', { agent: 'Cyd' }))).toBe('err.already_in_party');
+  });
+
   it('accepting the party quest while already in a party with someone elsewhere counts the step', () => {
     const k = makeKit();
     const a = k.add('Pip', 'warrior');
@@ -76,7 +94,11 @@ describe('party actions', () => {
     refuse(k, b!, 'party_invite', { agent: 'Cid' }, 'party_not_leader');
     refuse(k, a!, 'party_invite', { agent: 'Bob' }, 'already_party_member');
     k.ok(c!, 'party_invite', { agent: 'Dee' });
-    refuse(k, a!, 'party_invite', { agent: 'Cid' }, 'target_in_party');
+    // Cid's party of one is only an invitation: inviting Cid is fine; a real party is not.
+    expect(k.act(a!, 'party_invite', { agent: 'Cid' }).result.ok).toBe(true);
+    const [hal, ivy] = ['Hal', 'Ivy'].map((n) => k.add(n, 'mage'));
+    party(k, 'village.square', hal!, ivy!);
+    refuse(k, a!, 'party_invite', { agent: 'Ivy' }, 'target_in_party');
     party(k, 'village.square', a!, e!, far);
     refuse(k, a!, 'party_invite', { agent: 'Dee' }, 'party_full');
     const g = k.add('Gus', 'rogue');

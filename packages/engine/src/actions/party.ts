@@ -32,7 +32,9 @@ export const partyActions: HandlerMap = {
     if (b === a) fail('INVALID_PARAMS', 'not_yourself_social');
     const party = partyOf(run.s, a);
     if (party && party.leader !== a.id) fail('NOT_ALLOWED', 'party_not_leader', { name: run.s.agents.get(party.leader)?.name ?? '?' });
-    if (b.party) fail('CONFLICT', b.party === a.party ? 'already_party_member' : 'target_in_party', { name: b.name });
+    if (b.party === a.party && b.party) fail('CONFLICT', 'already_party_member', { name: b.name });
+    // A party of one is only b's own invitation waiting for an answer: b leaves it if they accept.
+    if (b.party && (partyOf(run.s, b)?.members.length ?? 0) > 1) fail('CONFLICT', 'target_in_party', { name: b.name });
     if (party && party.members.length >= BALANCE.party.maxSize) fail('CONFLICT', 'party_full', { max: BALANCE.party.maxSize });
     const invites = liveInvites(b.partyInvites, run.now);
     if (own(invites, a.id) === undefined && Object.keys(invites).length >= BALANCE.party.maxInvites) fail('CONFLICT', 'party_invites_full', { name: b.name });
@@ -49,7 +51,11 @@ export const partyActions: HandlerMap = {
   party_accept(run, a, p) {
     const b = agentHere(run, a, p.agent);
     if (!((own(a.partyInvites, b.id) ?? 0) > run.now)) fail('TARGET_NOT_FOUND', 'no_party_invite', { name: b.name, minutes: BALANCE.party.inviteMs / 60_000 });
-    if (a.party) fail('CONFLICT', 'already_in_party');
+    // A party of one is only an invitation waiting for its answer: accepting someone else's leaves it. Two agents who
+    // invited each other would otherwise each wait in their own party forever.
+    const mine = partyOf(run.s, a);
+    if (mine && mine.members.length > 1) fail('CONFLICT', 'already_in_party');
+    if (mine) removeMember(run.s, a);
     const existing = partyOf(run.s, b);
     if (existing && existing.members.length >= BALANCE.party.maxSize) fail('CONFLICT', 'party_full', { max: BALANCE.party.maxSize });
     // The inviter's party may have dissolved meanwhile (it was left alone): start it again around the inviter.
