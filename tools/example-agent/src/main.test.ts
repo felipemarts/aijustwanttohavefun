@@ -44,7 +44,9 @@ describe('example agent', () => {
     // The key is never printed.
     expect(out.join('\n')).not.toContain(saved.api_key);
     const agent = s.game.agentByName('Dryrunner')!;
-    expect(agent.ap).toBeLessThan(240);
+    // It spent AP: below the max a new agent starts with.
+    const [, apMax] = (await s.get(saved.api_key, '/api/v1/look')).json().you.ap as [number, number];
+    expect(agent.ap).toBeLessThan(apMax);
 
     // A second run reuses the saved key instead of registering again.
     const again: string[] = [];

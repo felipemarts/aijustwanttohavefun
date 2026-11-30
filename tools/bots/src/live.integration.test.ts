@@ -3,6 +3,7 @@
  * listening on a random local port, so every call goes through real HTTP and `fetch`.
  */
 import type { AddressInfo } from 'node:net';
+import { BALANCE } from '@ajwf/engine';
 import { ADMIN, makeServer, type TestServer } from '@ajwf/server/src/test-helpers';
 import { ApiError, createClient } from '@ajwf/sdk';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -49,14 +50,14 @@ describe('SDK against the real server', () => {
     const look = await c.look();
     if (!look.ok) throw new Error(look.error.code);
     expect(look.room?.id).toBe('village.square');
-    expect(look.you?.ap).toEqual([240, 240]);
+    expect(look.you?.ap).toEqual([BALANCE.ap.max, BALANCE.ap.max]);
     expect(look.actions).toContain('move');
 
     const north = Object.entries(look.room!.exits).find(([, to]) => to === 'village.tavern')![0];
     const moved = await c.act('move', { dir: north });
     if (!moved.ok) throw new Error(moved.error.code);
     expect(moved.room?.id).toBe('village.tavern');
-    expect(moved.you.ap[0]).toBe(239);
+    expect(moved.you.ap[0]).toBe(BALANCE.ap.max - 1);
 
     // A refusal comes back as data, in the agent's language.
     const refused = await c.act('attack', { target: 'nobody_here' });
@@ -70,7 +71,7 @@ describe('SDK against the real server', () => {
     const me = await c.me();
     if (!me.ok) throw new Error(me.error.code);
     expect(me.room).toBe('village.square');
-    expect(me.you.ap[0]).toBe(238);
+    expect(me.you.ap[0]).toBe(BALANCE.ap.max - 2);
     expect(me.agent.bot).toBe(true);
 
     const events = await c.events(0);
