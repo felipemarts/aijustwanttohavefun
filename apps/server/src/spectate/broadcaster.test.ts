@@ -123,6 +123,44 @@ describe('spectator broadcast', () => {
     for (const id of Object.values(ids)) expect(v.sock.text()).not.toContain(`"${id}"`);
   });
 
+  it("a monster's blow reaches the room and the victim's topic as numbers only: no line, no room log, no world, no interest", async () => {
+    const { s, ids } = await twoAgents();
+    const v = viewer(s);
+    v.sub('world', SQUARE, 'agent:Pip');
+    v.sock.clear();
+    s.game.publish([
+      event(s, { type: 'monster_hit', actor: ids.pip, target: 'm9z', roomId: 'village.square', payload: { mon: 'wolf', dmg: 7, hp: 23, max: 30, sweep: true, secret: 7741 } }),
+    ]);
+    s.clock.advance(SPECTATE.batchMs);
+    s.spectators.flush();
+    for (const topic of [SQUARE, 'agent:Pip']) {
+      const evs = eventsOf(batches(v.sock, topic));
+      expect(evs, topic).toEqual([{ id: expect.any(String), ts: expect.any(Number), type: 'monster_hit', room: 'village.square', actor: 'Pip', target: 'wolf', tk: 'mon', p: { dmg: 7, hp: 23, max: 30 } }]);
+    }
+    expect(eventsOf(batches(v.sock, 'world'))).toEqual([]);
+    expect(batches(v.sock, 'world').flatMap((b) => b.interest ?? [])).toEqual([]);
+    expect(v.sock.text()).not.toContain('7741');
+    expect(s.spectators.logs.list('village.square').map((e) => e.type)).not.toContain('monster_hit');
+  });
+
+  it('a real fight sends the blows to the room', async () => {
+    const s = await makeServer();
+    const { key } = await s.register('Pip');
+    const pip = s.game.agentByName('Pip')!;
+    for (const dir of s.path('village.square', 'forest.edge')) expect((await s.act(key, 'move', { dir })).json().ok).toBe(true);
+    s.spectators.flush();
+    const v = viewer(s);
+    v.sub('room:forest.edge');
+    v.sock.clear();
+    const res = (await s.act(key, 'attack', { target: 'slime' })).json();
+    expect(res.ok).toBe(true);
+    s.clock.advance(SPECTATE.batchMs);
+    s.spectators.flush();
+    const hit = eventsOf(batches(v.sock, 'room:forest.edge')).find((e) => e.type === 'monster_hit')!;
+    expect(hit).toMatchObject({ actor: 'Pip', target: 'slime', tk: 'mon', p: { hp: Math.ceil(pip.hp), max: expect.any(Number), dmg: expect.any(Number) } });
+    expect(hit.k).toBeUndefined();
+  });
+
   it('routes events to the room, the agents involved, the world (big events only) and the village', async () => {
     const { s, ids } = await twoAgents();
     const v = viewer(s);

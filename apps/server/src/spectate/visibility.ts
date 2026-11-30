@@ -1,4 +1,4 @@
-import { SPECTATOR_TEXT_EVENT_TYPES, TEXT_EVENT_TYPES, type GameEvent, type SpectatorEvent, type Visibility } from '@ajwf/shared';
+import { own, SPECTATOR_FX_FIELDS, SPECTATOR_TEXT_EVENT_TYPES, TEXT_EVENT_TYPES, type GameEvent, type SpectatorEvent, type Visibility } from '@ajwf/shared';
 
 /**
  * The security boundary between the game and its audience: only `public` and `room` events may ever reach a
@@ -70,6 +70,17 @@ export function toSpectatorEvent(ev: GameEvent, look: EventLookup): SpectatorEve
     if (SPECTATOR_TEXT_EVENT_TYPES.has(ev.type) && typeof ev.payload.text === 'string') {
       out.text = ev.payload.text;
       if (ev.lang) out.lang = ev.lang;
+    }
+  } else {
+    // A map effect (a monster's blow): only its listed numbers, so nothing else in the payload ever leaks.
+    const fields = SPECTATOR_FX_FIELDS.get(ev.type);
+    if (fields) {
+      const params: Record<string, number> = {};
+      for (const f of fields) {
+        const v = own(ev.payload, f);
+        if (typeof v === 'number' && Number.isFinite(v)) params[f] = v;
+      }
+      out.p = params;
     }
   }
   if (ev.drama) out.drama = ev.drama;

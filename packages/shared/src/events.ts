@@ -38,6 +38,16 @@ export const TEXT_EVENT_TYPES = new Set([
  */
 export const SPECTATOR_TEXT_EVENT_TYPES = new Set(['wish']);
 
+/**
+ * Event types spectators see only as an effect on the map, never as a line: they carry no narration (`payload.m`),
+ * and the numbers listed here travel in `SpectatorEvent.p` (without `k`, so no client logs them). They stay out of
+ * the server's room logs, so a long fight never pushes the room's lines out.
+ *
+ * `monster_hit`: a monster's blow on its `actor`, `target` the monster kind; `dmg` dealt, `hp` left (0 when it felled
+ * them), `max` HP.
+ */
+export const SPECTATOR_FX_FIELDS: ReadonlyMap<string, readonly string[]> = new Map([['monster_hit', ['dmg', 'hp', 'max']]]);
+
 /** Entity reference helpers used in Msg params. */
 export const ref = {
   room: (id: string) => `@room:${id}`,

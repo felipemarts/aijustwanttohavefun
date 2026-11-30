@@ -8,6 +8,7 @@ import {
   SayTracker,
   selectIncrements,
   SPECTATE_PROTOCOL_VERSION,
+  SPECTATOR_FX_FIELDS,
   type AgentFull,
   type AgentPos,
   type GameEvent,
@@ -276,7 +277,8 @@ export class Broadcaster implements EventConsumer {
       this.score(ev, !!world);
 
       if (ev.roomId) {
-        this.logs.push(ev.roomId, se);
+        // Map effects (a monster's blow) are no lines: a long fight must not push the room's history out.
+        if (!SPECTATOR_FX_FIELDS.has(ev.type)) this.logs.push(ev.roomId, se);
         if (ev.drama) this.drama.add(ev.roomId, ev.drama, now);
         this.roomTopics.get(ev.roomId)?.events.push(se);
         if ((ev.drama ?? 0) >= SPECTATE.worldMinDrama) world?.events.push(se);

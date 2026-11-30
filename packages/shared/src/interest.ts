@@ -14,6 +14,8 @@ export const INTEREST_POINTS: Readonly<Record<string, number>> = {
   kill: 4,
   attack: 3,
   heal: 3,
+  // A monster's blow on an agent: the attack that drew it already scored, and a long fight must not flood batches.
+  monster_hit: 0,
   // Agent against agent: PvP attacks (an `attack` on an agent, see `pvpAttackPoints`), PvP kills, theft, betrayal.
   pvp_kill: 8,
   steal: 8,
