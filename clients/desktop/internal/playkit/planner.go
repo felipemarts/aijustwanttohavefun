@@ -696,6 +696,20 @@ func (p *planner) next() (MenuAction, bool, string) {
 						return o, ok, text
 					}
 				}
+			case "level":
+				if fair, _ := Source("fair_monsters", obs, me); len(fair) > 0 {
+					o, ok := p.fix("attack", [][2]any{{"target", fair}}, "next step: fight here for XP")
+					return o, ok, "fight here for XP to reach level " + jv.FormatNumber(need.N) + tag
+				}
+				if room := p.nearestHunt(); room != "" && room != n.here {
+					if o, ok, text := p.goTowards(room, ", where monsters of your level are, then fight there for XP"+tag); ok {
+						return o, ok, text
+					}
+				}
+			case "profession":
+				if o, ok := p.fix("choose_profession", nil, "next step: choose the profession that fits who you are"); ok {
+					return o, ok, "choose_profession: pick the one that fits who you are" + tag
+				}
 			case "journal":
 				if o, ok := p.fix("journal", nil, "next step: write in your journal"); ok {
 					return o, ok, "journal: write what you did today" + tag
@@ -919,6 +933,23 @@ func (p *planner) tokenTrade(others []string) (MenuAction, bool) {
 	o.Params.Set("properties", props)
 	o.Signatures = []string{Signature("trade_offer", o.Params)}
 	return o, true
+}
+
+// nearestHunt: the nearest known room with monsters (danger above 0) that is not unsafe for the character's level.
+func (p *planner) nearestHunt() string {
+	best, bestLen := "", -1
+	for id, d := range p.nav.w.Danger {
+		if d <= 0 || p.nav.Unsafe(id) {
+			continue
+		}
+		if id == p.nav.here {
+			return id
+		}
+		if dirs := p.nav.route(id, false); dirs != nil && (bestLen < 0 || len(dirs) < bestLen || (len(dirs) == bestLen && id < best)) {
+			best, bestLen = id, len(dirs)
+		}
+	}
+	return best
 }
 
 // projectsHere: the projects open to contributions here (the site's own project, or the town hall's list).

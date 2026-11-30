@@ -676,6 +676,11 @@ observations and `code` the game's error code of a refused action:
      notice board"), text `board_post on the notice board here` + tag; else goTo(nearest(`boardFlag`), `, then
      board_post on its notice board` + tag);
    - `journal`: `journal` ("next step: write in your journal"), text `journal: write what you did today` + tag;
+   - `level`: with fair monsters here, `attack{target: fair_monsters}` ("next step: fight here for XP"), text `fight
+     here for XP to reach level <need>` + tag; else goTo(the nearest room of `world.danger` above 0 that is not
+     unsafe, by route length then id, `, where monsters of your level are, then fight there for XP` + tag);
+   - `profession`: `choose_profession` ("next step: choose the profession that fits who you are"), text
+     `choose_profession: pick the one that fits who you are` + tag;
    - `contribute`: the projects here (`room.project.id` when it is not `done`, then each `room.projects[].id`); with
      some and `you.gold` >= 1, the token contribution: `contribute{project}` fixed to them, `items` removed, `gold`
      replaced by `{"type":"integer","enum":[1]}` and `required` set to `["project","gold"]` ("next step: contribute 1
@@ -734,7 +739,8 @@ v1 is the state of this folder before `version` 2.0.0 (it already had `alwaysOff
   similarity and opener refusals against recent lines and the tone examples (10.3); navigation over the public map with danger,
   deaths and visit limits (10.5); `observeProbe`, `toProbe`, `parseWorldMap`, `words`; `observe` records danger and room names; gated exits
   learnt in `track` and kept off routes; `placeIn` also by remembered room names; next steps for `friend`, `party`,
-  `trade` (the token trade of 1 gold), `board_post`, `journal` and `contribute` (the token contribution of 1 gold); `trade_accept` offered after the safe accepts;
+  `trade` (the token trade of 1 gold), `board_post`, `journal`, `contribute` (the token contribution of 1 gold), `level` (fight here or go where monsters of the level are)
+  and `profession`; `trade_accept` offered after the safe accepts;
   numeric enums shaped without quotes in signatures; agents marked `away` are left out of the social targets, the
   say labels and speech gating, and shown `away` in People here.
 - Memory gains `visits`, `deaths`, `said`, `speech {unanswered, quiet}`, `addressed {from, kind, text, age}`,

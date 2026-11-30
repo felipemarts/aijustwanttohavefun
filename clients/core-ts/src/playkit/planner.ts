@@ -69,6 +69,22 @@ class Nav {
     return this.mem.visits.filter((v) => v === room).length;
   }
 
+  /** The nearest known room with monsters (danger above 0) that is not unsafe; route length, then id, breaks ties. */
+  nearestHunt(): string {
+    let best = '';
+    let bestLen = -1;
+    for (const [id, d] of this.w.danger) {
+      if (d <= 0 || this.unsafe(id)) continue;
+      if (id === this.here) return id;
+      const dirs = this.route(id);
+      if (dirs && (bestLen < 0 || dirs.length < bestLen || (dirs.length === bestLen && id < best))) {
+        best = id;
+        bestLen = dirs.length;
+      }
+    }
+    return best;
+  }
+
   /**
    * The shortest way from here to `to` through rooms that are not unsafe (the destination included), breadth-first,
    * exits in their listed order; with avoidBusy, rooms visited visitMax times in the window are not entered either.
@@ -408,6 +424,24 @@ class Planner {
               const g = this.goTowards(room, `, then board_post on its notice board${tag}`);
               if (g.option) return g;
             }
+            break;
+          }
+          case 'level': {
+            const fair = source(this.kit, 'fair_monsters', obs, me) ?? [];
+            if (fair.length > 0) {
+              const o = this.fix('attack', [['target', fair]], 'next step: fight here for XP');
+              if (o) return { option: o, text: `fight here for XP to reach level ${formatNumber(need)}${tag}` };
+            }
+            const room = n.nearestHunt();
+            if (room !== '' && room !== n.here) {
+              const g = this.goTowards(room, `, where monsters of your level are, then fight there for XP${tag}`);
+              if (g.option) return g;
+            }
+            break;
+          }
+          case 'profession': {
+            const o = this.fix('choose_profession', [], 'next step: choose the profession that fits who you are');
+            if (o) return { option: o, text: `choose_profession: pick the one that fits who you are${tag}` };
             break;
           }
           case 'journal': {
