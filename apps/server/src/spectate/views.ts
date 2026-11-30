@@ -89,6 +89,8 @@ export function roomInfos(s: WorldState): RoomInfo[] {
   if (!list) {
     list = [...s.content.rooms.values()].map((r) => {
       const info: RoomInfo = { id: r.id, zone: r.zone, rect: r.rect, flags: r.flags, exits: r.exits };
+      // Which crafting stations stand here: clients route a crafter to its profession's station by them.
+      if (r.stations.length) info.stations = r.stations;
       if (r.flags.includes('plot')) {
         info.plot = true;
         info.building = null;

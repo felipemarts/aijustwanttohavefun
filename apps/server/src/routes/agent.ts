@@ -1,4 +1,4 @@
-import { derive, eventsSince, openOffers, questView, worldBossInfo, type ActionResult, type AgentState, type Observation } from '@ajwf/engine';
+import { craftView, derive, eventsSince, openOffers, questView, worldBossInfo, type ActionResult, type AgentState, type Observation } from '@ajwf/engine';
 import { actRequestSchema, own } from '@ajwf/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -53,6 +53,8 @@ export function agentRoutes(app: FastifyInstance, ctx: AppContext): void {
     const boss = worldBossInfo(game.state);
     // Trade offers this agent made that wait for an answer (`pending.trades` lists the ones made to it).
     const offers = openOffers(game.state, a.id, game.now());
+    // With a profession: the station it works at, its recipes and where to get what they lack.
+    const craft = craftView(c, a);
     return {
       ok: true,
       agent: {
@@ -81,6 +83,7 @@ export function agentRoutes(app: FastifyInstance, ctx: AppContext): void {
         const q = c.quests.get(id);
         return q ? [questView(a, q)] : [];
       }),
+      ...(craft ? { craft } : {}),
       achievements: a.achievements,
       titles: a.titles,
       ...(o.pending ? { pending: o.pending } : {}),

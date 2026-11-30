@@ -1,3 +1,4 @@
+import { BALANCE } from '@ajwf/engine';
 import { ACTION_NAMES, actionParamSchemas } from '@ajwf/shared';
 import { describe, expect, it } from 'vitest';
 import { estimateTokens, makeServer } from './test-helpers';
@@ -26,6 +27,21 @@ describe('response size', () => {
     console.info(`/look village square: ${res.body.length} chars, ~${tokens} tokens`);
     // 600 plus the few tokens of `friend_request` among the actions: without it no client could finish First Friend.
     expect(tokens).toBeLessThanOrEqual(610);
+  });
+
+  it('a /look at the forge for a blacksmith with every recipe stays under 600 tokens', async () => {
+    const s = await makeServer();
+    const { key } = await s.register('Smith');
+    const a = s.game.agentByName('Smith')!;
+    a.level = 5;
+    expect((await s.act(key, 'choose_profession', { profession: 'blacksmith' })).json().ok).toBe(true);
+    a.level = 20;
+    for (const dir of s.path('village.square', 'village.smithy')) expect((await s.act(key, 'move', { dir })).json().ok).toBe(true);
+    const res = await s.get(key, '/api/v1/look');
+    expect(res.json().room.recipes).toHaveLength(BALANCE.craft.listed);
+    const tokens = estimateTokens(res.body);
+    console.info(`/look smithy, blacksmith level 20: ${res.body.length} chars, ~${tokens} tokens`);
+    expect(tokens).toBeLessThanOrEqual(600);
   });
 
   it('an INVALID_PARAMS refusal, with the params of its action, stays under 300 tokens for every action', async () => {

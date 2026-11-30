@@ -85,6 +85,8 @@ export type Room = {
   /** Gatherable resources: id -> quantity left. */
   resources?: Record<string, number>;
   stations?: string[];
+  /** At a station of your profession: your recipes, ready ones first, each ready or with what it lacks. */
+  recipes?: RecipeSeen[];
   puzzles?: RoomPuzzle[];
   escorts?: RoomEscort[];
   /** Only with `verbose`: display names of the ids above. */
@@ -163,6 +165,15 @@ export type QuestView = {
 
 export type EquipSlot = 'weapon' | 'armor' | 'trinket' | 'bag';
 
+/** A recipe as its crafter sees it: ready to craft, or what the bag still lacks (item -> quantity). */
+export type RecipeSeen = { id: string; ready: true } | { id: string; missing: Record<string, number> };
+
+/** One way to get an item; `steps` = moves from the profession's home station in the village. */
+export type CraftSource =
+  | { how: 'buy'; room: string; npc: string; price: number; steps: number }
+  | { how: 'gather'; room: string; steps: number }
+  | { how: 'drop'; room: string; monster: string; steps: number };
+
 /** `GET /me`. */
 export type MeResponse = {
   ok: true;
@@ -187,6 +198,8 @@ export type MeResponse = {
   equipment: Partial<Record<EquipSlot, string>>;
   skills: { id: string; lvl: number; mp: number; locked?: true }[];
   quests: QuestView[];
+  /** With a profession: the station kind it works at, its recipes up to your level, and the nearest ways (of each kind, nearest first) to get what they lack. */
+  craft?: { station: string; recipes: RecipeSeen[]; sources: Record<string, CraftSource[]> };
   /** Achievement id -> when it was earned (ms since epoch). */
   achievements: Record<string, number>;
   titles: string[];

@@ -64,6 +64,8 @@ export type RoomInfo = {
   rect: [number, number, number, number];
   flags: string[];
   exits: Record<string, string>;
+  /** Crafting stations here (forge, alchemy, loom, kitchen). */
+  stations?: string[];
   plot?: boolean;
   building?: string | null;
 };

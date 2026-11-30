@@ -158,6 +158,8 @@ export class Renderer {
     // A project site's own project, and at the town hall the projects open to contributions (what `contribute` takes).
     if (o.project) r.project = o.project;
     if (o.projects?.length) r.projects = o.projects;
+    // At a station of the agent's profession: its recipes, each ready or with what it lacks (what `craft` takes).
+    if (o.recipes?.length) r.recipes = o.recipes;
     if (o.puzzles) r.puzzles = verbose ? o.puzzles.map((p) => ({ ...p, name: this.name(lang, 'puzzle', p.id) })) : o.puzzles;
     if (o.escorts) r.escorts = verbose ? o.escorts.map((e) => ({ ...e, name: this.name(lang, 'npc', e.npc) })) : o.escorts;
     if (verbose) {
