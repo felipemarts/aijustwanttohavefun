@@ -2,7 +2,7 @@
  * The live map: a PixiJS scene that reads the store every frame. Baked ground, construction sites, monsters, NPCs,
  * agents, effects, day/night grade and night lights in one world render group; labels and bubbles in screen space.
  */
-import type { DayPhase, RoomInfo, SpectatorEvent } from '@ajwf/shared';
+import { SPECTATOR_FX_FIELDS, type DayPhase, type RoomInfo, type SpectatorEvent } from '@ajwf/shared';
 // The production CSP has no 'unsafe-eval': Pixi's shader and uniform code must not use `new Function`.
 import 'pixi.js/unsafe-eval';
 import { Application, BitmapFont, Container, Graphics, Sprite, Text, Texture } from 'pixi.js';
@@ -36,7 +36,7 @@ import {
   starCaption,
   startMoment,
 } from './director';
-import { Effects } from './effects';
+import { Effects, HIT_TINT } from './effects';
 import { monsterSpot, npcSpot, roomPx, TILE, worldBounds } from './geometry';
 import { attachInput } from './input';
 import { type Lod, lodFor, nearestStep, pickLabels, type LabelCandidate } from './lod';
@@ -865,6 +865,15 @@ export class MapScene {
         if (m && inView(m.x, m.y)) this.effects.hit(m.x, m.y, dmg, now);
         return;
       }
+      case 'monster_hit': {
+        // A monster's blow on an agent: the same floater over the agent, in the colour of damage taken.
+        const p = agentPos(ev.actor);
+        if (p && ev.actor) {
+          this.effects.hit(p.x, p.y, typeof ev.p?.dmg === 'number' ? ev.p.dmg : null, now, HIT_TINT.taken);
+          this.agents.hit(ev.actor, now);
+        }
+        return;
+      }
       case 'kill': {
         const m = this.monsterIn(
           room,
@@ -1364,6 +1373,8 @@ export class MapScene {
     if (pos) directorVoice.events(events, star, pos.r, this.opts.store.state.agents);
     for (const ev of events) {
       if (ev.actor !== star && ev.target !== star && ev.p?.leader !== star) continue;
+      // A monster's blow only moves the HP bar (the card reads it from the store): it is no action of the star's.
+      if (SPECTATOR_FX_FIELDS.has(ev.type)) continue;
       this.starEvents.push(ev);
       changed = true;
       const m = bigMoment(ev, star, { bosses: this.bosses, bot: !!pos?.f?.includes('b') });

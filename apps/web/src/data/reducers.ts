@@ -3,7 +3,16 @@
  * `batch` patches it. Everything coming from the wire is treated as untrusted JSON: unknown message types and fields
  * are ignored, malformed entries are skipped one by one, and a bad event never aborts the rest of the batch.
  */
-import type { AgentPos, DayPhase, ElectionInfo, HallInfo, Highlight, RoomInfo, SpectatorEvent } from '@ajwf/shared';
+import {
+  SPECTATOR_FX_FIELDS,
+  type AgentPos,
+  type DayPhase,
+  type ElectionInfo,
+  type HallInfo,
+  type Highlight,
+  type RoomInfo,
+  type SpectatorEvent,
+} from '@ajwf/shared';
 import { parseElection, parseHalls, parseHighlights, parseStringMap } from './parse';
 
 export const ROOM_LOG_MAX = 150;
@@ -235,7 +244,8 @@ function applyEvents(state: WorldState, events: unknown, localNow: number, addDr
       const ev = parseEvent(raw);
       if (!ev || !markSeen(state, ev.id)) continue;
       ch.events.push(ev);
-      if (ev.room) pushLog(state, ev.room, ev, ch);
+      // Map effects (a monster's blow) are drawn, never logged: a long fight keeps the room's lines.
+      if (ev.room && !SPECTATOR_FX_FIELDS.has(ev.type)) pushLog(state, ev.room, ev, ch);
       if (addDrama && ev.room && ev.drama && ev.drama > 0) {
         state.drama.set(ev.room, [dramaAt(state, ev.room, localNow) + ev.drama, localNow]);
         ch.drama = true;

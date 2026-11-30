@@ -20,6 +20,9 @@ type Fx = {
 
 const MAX_FX = 80;
 
+/** Damage numbers: dealt by an agent (to a monster or another agent), and taken from a monster (`monster_hit`). */
+export const HIT_TINT = { dealt: 0xff7a6a, taken: 0xc58cff } as const;
+
 export class Effects {
   private active: Fx[] = [];
   private spritePool: Sprite[] = [];
@@ -102,10 +105,11 @@ export class Effects {
     this.active.length = w;
   }
 
-  hit(x: number, y: number, dmg: number | null, now: number) {
+  /** A blow: a slash and the damage number rising, salmon for damage dealt, violet for a monster's blow on an agent. */
+  hit(x: number, y: number, dmg: number | null, now: number, tint: number = HIT_TINT.dealt) {
     const slash = this.sprite(this.tex.fx.slash!);
     slash.position.set(x, y - 12);
-    const text = dmg !== null ? this.text(`-${dmg}`, 0xff7a6a) : null;
+    const text = dmg !== null ? this.text(`-${dmg}`, tint) : null;
     this.add({
       t0: now,
       dur: 850,
