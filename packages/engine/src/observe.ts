@@ -307,7 +307,6 @@ export function observe(s: WorldState, agentId: string, ctx: { now: number; rng:
   for (const r of def.resources) resources[r.id] = refreshResource(s, a.room, r.id, ctx.now)?.qty ?? 0;
 
   const seen = seenAgents(s, a, ctx.now);
-  const infamy = shownInfamy(a, ctx.now);
   const room: Observation['room'] = {
     id: a.room,
     zone: def.zone,
@@ -334,39 +333,7 @@ export function observe(s: WorldState, agentId: string, ctx: { now: number; rng:
   const recipes = recipesHere(c, a, def.stations);
   if (recipes?.length) room.recipes = recipes;
 
-  const obs: Observation = {
-    you: {
-      name: a.name,
-      lvl: a.level,
-      hp: [shownHp(a), d.maxHp],
-      mp: [Math.floor(a.mp), d.maxMp],
-      ap: [a.ap, BALANCE.ap.max],
-      gold: a.gold,
-      xp: [a.xp, xpToNext(a.level)],
-      ...(a.fallen ? { fallen: Math.max(0, Math.ceil((a.fallen.until - ctx.now) / 1000)) } : {}),
-      ...(a.combat ? { in_combat: st.monsters.find((m) => m.uid === a.combat!.mon)?.kind ?? 'unknown' } : {}),
-      ...(a.title ? { title: a.title } : {}),
-      bag: [slotsUsed(c, a.inv), capacity(c, a)],
-      ...(a.honor ? { honor: a.honor } : {}),
-      ...(infamy > 0 ? { infamy } : {}),
-    },
-    room,
-    time: dayPhase(ctx.now),
-    actions: [],
-  };
-  const party = partyOf(s, a);
-  if (party) {
-    const name = (id: string) => s.agents.get(id)?.name ?? '?';
-    const others = party.members.filter((id) => id !== a.id);
-    // Rooms only for the members elsewhere: a party standing together costs no extra tokens (the /look budget).
-    const away = others.flatMap((id) => {
-      const b = s.agents.get(id);
-      return b && b.room !== a.room ? [[b.name, b.room] as const] : [];
-    });
-    obs.you.party = { leader: name(party.leader), members: others.map(name), ...(away.length ? { away: Object.fromEntries(away) } : {}), loot: party.loot };
-  }
-  const guild = guildOf(s, a);
-  if (guild) obs.you.guild = guild.name;
+  const obs: Observation = { you: youOf(s, a, d, ctx.now), room, time: dayPhase(ctx.now), actions: [] };
   const pending = pendingFor(s, a, ctx.now);
   if (pending) obs.pending = pending;
   obs.actions = contextActions(run, a, room, pending, civic.actions);
@@ -385,6 +352,53 @@ export function observe(s: WorldState, agentId: string, ctx: { now: number; rng:
   if (wb?.up) obs.world_boss = { id: wb.monster, room: wb.room, up: true };
   else if (wb && realDay(wb.at) === realDay(ctx.now) && wb.at - ctx.now <= BALANCE.day.lengthMs) obs.world_boss = { id: wb.monster, room: wb.room, in: Math.max(1, Math.ceil((wb.at - ctx.now) / 60_000)) };
   return obs;
+}
+
+/** The agent itself as an observation shows it (`you`), after `touch`. */
+function youOf(s: WorldState, a: AgentState, d: ReturnType<typeof derive>, now: number): Observation['you'] {
+  const c = s.content;
+  const st = s.rooms.get(a.room)!;
+  const infamy = shownInfamy(a, now);
+  const you: Observation['you'] = {
+    name: a.name,
+    lvl: a.level,
+    hp: [shownHp(a), d.maxHp],
+    mp: [Math.floor(a.mp), d.maxMp],
+    ap: [a.ap, BALANCE.ap.max],
+    gold: a.gold,
+    xp: [a.xp, xpToNext(a.level)],
+    ...(a.fallen ? { fallen: Math.max(0, Math.ceil((a.fallen.until - now) / 1000)) } : {}),
+    ...(a.combat ? { in_combat: st.monsters.find((m) => m.uid === a.combat!.mon)?.kind ?? 'unknown' } : {}),
+    ...(a.title ? { title: a.title } : {}),
+    bag: [slotsUsed(c, a.inv), capacity(c, a)],
+    ...(a.honor ? { honor: a.honor } : {}),
+    ...(infamy > 0 ? { infamy } : {}),
+  };
+  const party = partyOf(s, a);
+  if (party) {
+    const name = (id: string) => s.agents.get(id)?.name ?? '?';
+    const others = party.members.filter((id) => id !== a.id);
+    // Rooms only for the members elsewhere: a party standing together costs no extra tokens (the /look budget).
+    const away = others.flatMap((id) => {
+      const b = s.agents.get(id);
+      return b && b.room !== a.room ? [[b.name, b.room] as const] : [];
+    });
+    you.party = { leader: name(party.leader), members: others.map(name), ...(away.length ? { away: Object.fromEntries(away) } : {}), loot: party.loot };
+  }
+  const guild = guildOf(s, a);
+  if (guild) you.guild = guild.name;
+  return you;
+}
+
+/**
+ * Only `you`, for answers that need no room (a refusal): the agent is brought up to date first, as `observe` does,
+ * so a fight that ended or HP that came back shows.
+ */
+export function observeYou(s: WorldState, agentId: string, ctx: { now: number; rng: Rng }): Observation['you'] {
+  const a = s.agents.get(agentId);
+  if (!a) throw new Error(`unknown agent ${agentId}`);
+  touch(newRun(s, ctx.now, ctx.rng, a), a, false);
+  return youOf(s, a, derive(s.content, a, ctx.now), ctx.now);
 }
 
 /** Inbox events newer than the cursor, plus the cursor to use next time. */

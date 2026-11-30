@@ -5,6 +5,7 @@ import {
   createWorld,
   deactivateAgent,
   observe,
+  observeYou,
   reactivateAgent,
   registerAgent,
   restoreWorld,
@@ -217,6 +218,10 @@ export class Game {
 
   observe(agentId: string): Observation {
     return observe(this.state, agentId, this.ctx());
+  }
+
+  observeYou(agentId: string): Observation['you'] {
+    return observeYou(this.state, agentId, this.ctx());
   }
 
   tick(): void {

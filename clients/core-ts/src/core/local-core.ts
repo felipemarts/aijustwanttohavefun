@@ -1273,6 +1273,8 @@ export class LocalCore implements Core {
       last = { action: p.action, params, ok: true, narration, ...(has(body, 'data') ? { data: get(body, 'data')! } : {}) };
     } else {
       st.refused++;
+      // A refusal brings `you` when it changed (a fight someone else ended): the next plan must not act on a stale one.
+      if (has(body, 'you')) live.obs = mergeObs(live.obs, body, false);
       const e = get(body, 'error');
       const hint = text(get(e, 'hint'));
       gerr = { code: text(get(e, 'code')), message: text(get(e, 'message')), ...(hint ? { hint } : {}) };

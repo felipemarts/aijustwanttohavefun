@@ -94,6 +94,7 @@ describe('POST /act', () => {
   it('answers game refusals with HTTP 200 and { code, message, hint }', async () => {
     const s = await makeServer();
     const { key } = await s.register('Pip');
+    await s.get(key, '/api/v1/look');
     const noExit = await s.act(key, 'move', { dir: 'sideways' });
     expect(noExit.statusCode).toBe(200);
     expect(noExit.json()).toEqual({
@@ -113,6 +114,25 @@ describe('POST /act', () => {
     const noAction = await s.app.inject({ method: 'POST', url: '/api/v1/act', headers: s.auth(key), payload: { params: {} } });
     expect(noAction.statusCode).toBe(200);
     expect(noAction.json().error).toMatchObject({ code: 'INVALID_PARAMS', message: 'Invalid request: check action.' });
+  });
+
+  it('sends you with a refusal when it changed since the last answer: a fight someone else ended shows', async () => {
+    const s = await makeServer();
+    const { key } = await s.register('Pip');
+    const a = s.game.agentByName('Pip')!;
+    s.game.state.roomAgents.get(a.room)!.delete(a.id);
+    a.room = 'forest.edge';
+    s.game.state.roomAgents.get(a.room)!.add(a.id);
+    const hit = (await s.act(key, 'attack', { target: 'slime' })).json();
+    expect(hit.you.in_combat).toBe('slime');
+    // Someone else's blow ends the fight: the agent's next refusal says it is out of combat.
+    a.combat = null;
+    const fled = (await s.act(key, 'flee')).json();
+    expect(fled.ok).toBe(false);
+    expect(fled.you).toBeDefined();
+    expect(fled.you).not.toHaveProperty('in_combat');
+    // Unchanged since: left out.
+    expect((await s.act(key, 'flee')).json()).not.toHaveProperty('you');
   });
 
   it('adds need, as ids in any language, to a refusal the agent can make good itself', async () => {

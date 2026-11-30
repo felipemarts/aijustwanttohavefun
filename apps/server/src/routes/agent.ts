@@ -1,4 +1,4 @@
-import { craftView, derive, eventsSince, openOffers, questView, worldBossInfo, type ActionResult, type AgentState, type Observation } from '@ajwf/engine';
+import { craftView, derive, eventsSince, openOffers, questView, worldBossInfo, type ActionError, type ActionResult, type AgentState, type Observation } from '@ajwf/engine';
 import { actRequestSchema, own } from '@ajwf/shared';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
@@ -148,6 +148,18 @@ export function agentRoutes(app: FastifyInstance, ctx: AppContext): void {
     return body;
   }
 
+  /**
+   * A refusal changed nothing, but the world may have moved since the agent's last answer (someone else killed what
+   * it was fighting, HP came back): `you` comes along when it differs from what the agent last received, so a client
+   * that merges observations does not act on a stale one.
+   */
+  function refusalBody(a: AgentState, error: ActionError, action: string, verbose: boolean): Record<string, unknown> {
+    const body: Record<string, unknown> = errorBody(render.error(render.lang(a.lang), error, action));
+    const you = render.you(game.observeYou(a.id), verbose);
+    if (views.changed(a.id, 'you', you)) body.you = you;
+    return body;
+  }
+
   app.post('/act', async (req, reply) => {
     const a = req.agent!;
     const now = game.now();
@@ -168,7 +180,7 @@ export function agentRoutes(app: FastifyInstance, ctx: AppContext): void {
       const result = game.act(a.id, parsed.data.action, parsed.data.params);
       applied = result.ok;
       // Rendered after the action: `set_language` changes the language of its own answer.
-      body = result.ok ? actBody(a, result, q.full, q.verbose) : errorBody(render.error(render.lang(a.lang), result.error, result.action));
+      body = result.ok ? actBody(a, result, q.full, q.verbose) : refusalBody(a, result.error, result.action, q.verbose);
     }
     const json = JSON.stringify(body);
     // Only an applied action is stored for its key. A refusal changed nothing, so running a retry again cannot act

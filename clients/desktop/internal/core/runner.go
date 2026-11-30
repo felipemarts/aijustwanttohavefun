@@ -493,6 +493,11 @@ func (c *Core) session(ctx context.Context, ch *character, gc *game.Client) {
 			last = &playkit.Last{Action: d.Action, Params: d.Params, OK: true, Narration: narr, Data: data}
 		} else {
 			st.Refused++
+			// A refusal brings `you` when it changed (a fight someone else ended): the next plan must not act on a
+			// stale one.
+			if body.Has("you") {
+				ch.rec.Obs = mergeObs(ch.rec.Obs, body, false)
+			}
 			e := jvGet(body, "error")
 			gerr = &playkit.GameErr{Code: jvGet(e, "code").Text(), Message: jvGet(e, "message").Text(), Hint: jvGet(e, "hint").Text()}
 			text := gerr.Message
