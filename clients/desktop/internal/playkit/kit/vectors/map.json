@@ -25,6 +25,9 @@
     "board",
     "station"
    ],
+   "stations": [
+    "kitchen"
+   ],
    "exits": {
     "south": "village.square",
     "north": "village.north_road",
@@ -115,6 +118,9 @@
     "safe",
     "station"
    ],
+   "stations": [
+    "alchemy"
+   ],
    "exits": {
     "north": "village.west_gate",
     "east": "village.tailor",
@@ -127,6 +133,9 @@
    "flags": [
     "safe",
     "station"
+   ],
+   "stations": [
+    "loom"
    ],
    "exits": {
     "west": "village.alchemist",
@@ -155,6 +164,9 @@
    "flags": [
     "safe",
     "station"
+   ],
+   "stations": [
+    "forge"
    ],
    "exits": {
     "west": "village.town_hall",

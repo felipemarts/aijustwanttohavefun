@@ -79,12 +79,12 @@ function addressedFrom(v: JV | undefined): Addressed | null {
   return { from: text(get(v, 'from')), kind: text(get(v, 'kind')), text: text(get(v, 'text')), age: Math.trunc(num(get(v, 'age'))) };
 }
 
-/** A `WorldMap` as stored (Go's JSON of it: `order`, and `rooms` by id with zone, flags and exit pairs). */
+/** A `WorldMap` as stored (Go's JSON of it: `order`, and `rooms` by id with zone, flags, exit pairs and stations). */
 export function worldMapFrom(v: JV | undefined): WorldMap | null {
   if (!isObj(v)) return null;
   const m: WorldMap = { order: arr(get(v, 'order')).map((x) => text(x)), rooms: new Map() };
   for (const [id, r] of members(get(v, 'rooms'))) {
-    m.rooms.set(id, { zone: text(get(r, 'zone')), flags: arr(get(r, 'flags')).map((x) => text(x)), exits: arr(get(r, 'exits')).map((e) => [text(arr(e)[0]), text(arr(e)[1])] as [string, string]) });
+    m.rooms.set(id, { zone: text(get(r, 'zone')), flags: arr(get(r, 'flags')).map((x) => text(x)), exits: arr(get(r, 'exits')).map((e) => [text(arr(e)[0]), text(arr(e)[1])] as [string, string]), stations: arr(get(r, 'stations')).map((x) => text(x)) });
   }
   return m;
 }

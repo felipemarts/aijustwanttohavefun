@@ -130,7 +130,7 @@ export function placeBlock(kit: Kit, obsv: JV): string {
   counted('On the ground', 'items');
   const st = arr(get(room, 'stations'));
   if (st.length) lines.push(`Stations: ${joinList(strList(st))}.`);
-  for (const key of ['puzzles', 'escorts', 'project', 'projects']) {
+  for (const key of ['puzzles', 'escorts', 'project', 'projects', 'recipes']) {
     if (has(room, key)) lines.push(`${key[0]!.toUpperCase()}${key.slice(1)}: ${plain(canon(get(room, key)!), kit.lim('dataText'))}.`);
   }
   const p = get(obsv, 'pending');

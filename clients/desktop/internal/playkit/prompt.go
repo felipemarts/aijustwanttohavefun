@@ -350,7 +350,7 @@ func (k *Kit) placeBlock(obs jv.Value) string {
 	if st, ok := room.Get("stations"); ok && len(st.A) > 0 {
 		lines = append(lines, "Stations: "+joinList(strList(st))+".")
 	}
-	for _, key := range []string{"puzzles", "escorts", "project", "projects"} {
+	for _, key := range []string{"puzzles", "escorts", "project", "projects", "recipes"} {
 		if v, ok := room.Get(key); ok {
 			lines = append(lines, strings.ToUpper(key[:1])+key[1:]+": "+Plain(jv.Canon(v), k.Lim("dataText"))+".")
 		}

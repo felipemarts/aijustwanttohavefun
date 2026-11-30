@@ -31,7 +31,7 @@ export type Blocked = { room: string; dir: string; age: number };
 
 /** GET /api/public/world as the planner reads it (README 10.1): rooms in the order received, exits in order. */
 export type WorldMap = { order: string[]; rooms: Map<string, MapRoom> };
-export type MapRoom = { zone: string; flags: string[]; exits: [string, string][] };
+export type MapRoom = { zone: string; flags: string[]; exits: [string, string][]; stations: string[] };
 
 /** Where and why the character fell. */
 export type Death = { room: string; level: number; cause: string };

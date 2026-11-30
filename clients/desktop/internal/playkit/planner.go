@@ -14,24 +14,25 @@ import (
 
 // PlannerConfig mirrors playkit.json "planner".
 type PlannerConfig struct {
-	MenuSize           int      `json:"menuSize"`
-	OwnerMenuSize      int      `json:"ownerMenuSize"`
-	FleeBelow          float64  `json:"fleeBelow"`
-	RecoverBelow       float64  `json:"recoverBelow"`
-	PotionBelow        float64  `json:"potionBelow"`
-	RecoverWaitSeconds int      `json:"recoverWaitSeconds"`
-	HealingItems       []string `json:"healingItems"`
-	HealSkills         []string `json:"healSkills"`
-	RestFlag           string   `json:"restFlag"`
-	VisitWindow        int      `json:"visitWindow"`
-	VisitMax           int      `json:"visitMax"`
-	Deaths             int      `json:"deaths"`
-	SafeAccepts        []string `json:"safeAccepts"`
-	Fallback           string   `json:"fallback"`
-	BlockedCodes       []string `json:"blockedCodes"`
-	BlockedTurns       int      `json:"blockedTurns"`
-	BoardFlag          string   `json:"boardFlag"`
-	TownHallFlag       string   `json:"townHallFlag"`
+	MenuSize           int                `json:"menuSize"`
+	OwnerMenuSize      int                `json:"ownerMenuSize"`
+	FleeBelow          float64            `json:"fleeBelow"`
+	RecoverBelow       float64            `json:"recoverBelow"`
+	PotionBelow        float64            `json:"potionBelow"`
+	RecoverWaitSeconds int                `json:"recoverWaitSeconds"`
+	HealingItems       []string           `json:"healingItems"`
+	HealSkills         []string           `json:"healSkills"`
+	RestFlag           string             `json:"restFlag"`
+	VisitWindow        int                `json:"visitWindow"`
+	VisitMax           int                `json:"visitMax"`
+	Deaths             int                `json:"deaths"`
+	SafeAccepts        []string           `json:"safeAccepts"`
+	Fallback           string             `json:"fallback"`
+	BlockedCodes       []string           `json:"blockedCodes"`
+	BlockedTurns       int                `json:"blockedTurns"`
+	BoardFlag          string             `json:"boardFlag"`
+	TownHallFlag       string             `json:"townHallFlag"`
+	CraftWork          map[string]float64 `json:"craftWork"`
 }
 
 // SpeechConfig mirrors playkit.json "speech".
@@ -99,9 +100,10 @@ type WorldMap struct {
 }
 
 type MapRoom struct {
-	Zone  string      `json:"zone"`
-	Flags []string    `json:"flags"`
-	Exits [][2]string `json:"exits"`
+	Zone     string      `json:"zone"`
+	Flags    []string    `json:"flags"`
+	Exits    [][2]string `json:"exits"`
+	Stations []string    `json:"stations,omitempty"`
 }
 
 // ParseWorldMap reads the body of GET /api/public/world (only `rooms` is used), keeping the order of rooms and exits.
@@ -119,7 +121,8 @@ func ParseWorldMap(body string) (*WorldMap, error) {
 		}
 		flags, _ := r.Get("flags")
 		exits, _ := r.Get("exits")
-		mr := MapRoom{Zone: str(r, "zone"), Flags: strList(flags)}
+		stations, _ := r.Get("stations")
+		mr := MapRoom{Zone: str(r, "zone"), Flags: strList(flags), Stations: strList(stations)}
 		for _, e := range exits.O {
 			mr.Exits = append(mr.Exits, [2]string{e.Key, e.Val.Text()})
 		}
@@ -613,15 +616,7 @@ func (p *planner) next() (MenuAction, bool, string) {
 					}
 				}
 				if known == n.here && do != "talk" {
-					// The quest's place is here: stay. Fight what is here (drops, XP) or wait for it to come back.
-					if fair, _ := Source("fair_monsters", obs, me); len(fair) > 0 {
-						o, ok := p.fix("attack", [][2]any{{"target", fair}}, "next step: fight here (for "+target+")")
-						if ok {
-							return o, ok, "you are where the quest sends you: fight here for " + target + tag
-						}
-					}
-					o, ok := p.fix(p.k.Planner.Fallback, nil, "next step: wait here for "+target+" to come back")
-					return o, ok, "you are where the quest sends you: wait here, " + target + " comes back soon" + tag
+					return p.stay(target, tag)
 				}
 				return explore("find " + target + " for quest " + id)
 			}
@@ -714,6 +709,10 @@ func (p *planner) next() (MenuAction, bool, string) {
 				if o, ok := p.fix("journal", nil, "next step: write in your journal"); ok {
 					return o, ok, "journal: write what you did today" + tag
 				}
+			case "craft":
+				if o, ok, text := p.craft(target, tag); text != "" {
+					return o, ok, text
+				}
 			case "contribute":
 				if ids := p.projectsHere(); len(ids) > 0 {
 					if o, ok := p.tokenContribution(ids); ok {
@@ -735,6 +734,147 @@ func (p *planner) next() (MenuAction, bool, string) {
 	}
 	p.idle = true
 	return explore("no quest step to do here")
+}
+
+// stay: the quest's place is here. Fight what is here (drops, XP) or wait for `what` to come back.
+func (p *planner) stay(what, tag string) (MenuAction, bool, string) {
+	if fair, _ := Source("fair_monsters", p.obs, p.me); len(fair) > 0 {
+		if o, ok := p.fix("attack", [][2]any{{"target", fair}}, "next step: fight here (for "+what+")"); ok {
+			return o, ok, "you are where the quest sends you: fight here for " + what + tag
+		}
+	}
+	o, ok := p.fix(p.k.Planner.Fallback, nil, "next step: wait here for "+what+" to come back")
+	return o, ok, "you are where the quest sends you: wait here, " + what + " comes back soon" + tag
+}
+
+// craftInput is one input a recipe lacks and the way chosen to get it (a member of GET /me craft.sources).
+type craftInput struct {
+	item string
+	qty  float64
+	way  jv.Value
+}
+
+// craft is the craft step (README 10.5), from GET /me `craft`. A ready recipe (with a target, only that recipe): craft
+// it at a station of the profession, or go to the nearest one. Else the cheapest recipe to complete gets its next
+// input: bought, gathered or looted here, or the way to where it is. No text when me has no craft part.
+func (p *planner) craft(target, tag string) (MenuAction, bool, string) {
+	cr, ok := p.me.Get("craft")
+	if !ok || cr.Kind != jv.Object {
+		return MenuAction{}, false, ""
+	}
+	station := str(cr, "station")
+	recipes, _ := cr.Get("recipes")
+	sources, _ := cr.Get("sources")
+	you, _ := p.obs.Get("you")
+	gold, _ := you.Get("gold")
+	var ready []string
+	var best []craftInput
+	bestID, bestCost := "", -1.0
+	for _, r := range recipes.A {
+		id := str(r, "id")
+		if target != "" && id != target {
+			continue
+		}
+		if rd, _ := r.Get("ready"); rd.Kind == jv.Bool && rd.B {
+			ready = append(ready, id)
+			continue
+		}
+		missing, _ := r.Get("missing")
+		left, cost := gold.N, 0.0
+		var plan []craftInput
+		for _, m := range missing.O {
+			q := m.Val.N
+			ways, _ := sources.Get(m.Key)
+			found := false
+			for _, w := range ways.A {
+				how := str(w, "how")
+				work, known := p.k.Planner.CraftWork[how]
+				if !known {
+					continue
+				}
+				if how == "buy" {
+					price, _ := w.Get("price")
+					if price.N*q > left {
+						continue
+					}
+					left -= price.N * q
+				}
+				steps, _ := w.Get("steps")
+				cost += steps.N + work*q
+				plan = append(plan, craftInput{m.Key, q, w})
+				found = true
+				break
+			}
+			if !found {
+				plan = nil
+				break
+			}
+		}
+		if plan != nil && (bestCost < 0 || cost < bestCost) {
+			best, bestID, bestCost = plan, id, cost
+		}
+	}
+	here := p.nav.here
+	if len(ready) > 0 {
+		if stations, _ := jvRoom(p.obs).Get("stations"); contains(strList(stations), station) {
+			if o, ok := p.fix("craft", [][2]any{{"recipe", ready}}, "next step: craft "+joinList(ready)); ok {
+				return o, ok, "craft " + joinList(ready) + tag
+			}
+		}
+		if room := p.nearest(func(r MapRoom) bool { return contains(r.Stations, station) }); room != "" && room != here {
+			if o, ok, text := p.goTowards(room, ", then craft "+ready[0]+tag); ok {
+				return o, ok, text
+			}
+		}
+		return MenuAction{}, false, "craft " + ready[0] + " at a " + station + " station" + tag
+	}
+	if best == nil {
+		return MenuAction{}, false, "craft: no recipe whose inputs you can get now" + tag
+	}
+	in := best[0]
+	for _, x := range best {
+		if str(x.way, "room") == here {
+			in = x
+			break
+		}
+	}
+	room, how, forR := str(in.way, "room"), str(in.way, "how"), " for "+bestID
+	if room == here {
+		switch how {
+		case "buy":
+			npc := str(in.way, "npc")
+			if o, ok := p.fix("shop_buy", [][2]any{{"npc", []string{npc}}, {"item", []string{in.item}}}, "next step: buy "+in.item+forR); ok {
+				props, _ := o.Params.Get("properties")
+				if props.Has("qty") {
+					props.Set("qty", jv.Obj("type", jv.Str("integer"), "enum", jv.Arr(jv.Num(in.qty))))
+					o.Params.Set("properties", props)
+					o.Signatures = []string{Signature("shop_buy", o.Params)}
+				}
+				return o, ok, "shop_buy " + jv.FormatNumber(in.qty) + " " + in.item + " from " + npc + forR + tag
+			}
+		case "gather":
+			if o, ok := p.fix("gather", [][2]any{{"resource", []string{in.item}}}, "next step: gather "+in.item+forR); ok {
+				return o, ok, "gather " + in.item + forR + tag
+			}
+		case "drop":
+			monster := str(in.way, "monster")
+			if o, ok := p.fix("attack", [][2]any{{"target", []string{monster}}}, "next step: fight "+monster+" (it drops "+in.item+")"); ok {
+				return o, ok, "attack " + monster + " for its " + in.item + forR + tag
+			}
+		}
+		return p.stay(in.item, tag)
+	}
+	verb := "buy"
+	switch how {
+	case "gather":
+		verb = "gather"
+	case "drop":
+		verb = "loot from " + str(in.way, "monster")
+	}
+	if o, ok, text := p.goTowards(room, ", then "+verb+" "+in.item+forR+tag); ok {
+		return o, ok, text
+	}
+	return MenuAction{}, false, verb + " " + in.item + " at " + room + forR + tag
 }
 
 // speechAllowed: someone else is here, the character is claimed, and it has not been talking to no answer.
@@ -1056,12 +1196,18 @@ func (p *planner) restRoom() string { return p.nearestFlag(p.k.Planner.RestFlag)
 // nearestFlag is the nearest room (by route length, map order on a tie; the current room first) whose public flags
 // include flag. "" when none can be reached.
 func (p *planner) nearestFlag(flag string) string {
+	return p.nearest(func(r MapRoom) bool { return contains(r.Flags, flag) })
+}
+
+// nearest is the nearest room of the map (by route length, map order on a tie; the current room first) that matches.
+// "" when none can be reached.
+func (p *planner) nearest(match func(MapRoom) bool) string {
 	if p.nav.m == nil {
 		return ""
 	}
 	best, bestLen := "", -1
 	for _, id := range p.nav.m.Order {
-		if !contains(p.nav.m.Rooms[id].Flags, flag) {
+		if !match(p.nav.m.Rooms[id]) {
 			continue
 		}
 		if id == p.nav.here {

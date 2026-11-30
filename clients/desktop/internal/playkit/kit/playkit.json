@@ -115,7 +115,8 @@
     "blockedCodes": ["NOT_AVAILABLE_HERE"],
     "blockedTurns": 100,
     "boardFlag": "board",
-    "townHallFlag": "town_hall"
+    "townHallFlag": "town_hall",
+    "craftWork": { "buy": 0, "gather": 1, "drop": 3 }
   },
   "stuck": { "window": 6, "refused": 4, "noProgressTurns": 20, "lostTurns": 5, "progressActions": ["quest_accept", "quest_turn_in"] },
   "engine": { "timeoutBaseSeconds": 60, "floorTokensPerSecond": 2, "backoffSeconds": 30 },

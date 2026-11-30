@@ -45,6 +45,8 @@ export type Config = {
     blockedTurns: number;
     boardFlag: string;
     townHallFlag: string;
+    /** Work per unit of an input by how it is got (buy, gather, drop), added to the steps there (README 10.5 craft). */
+    craftWork: Record<string, number>;
   };
   /** Playkit v2 (README 10.3): when the character talks, and how its lines are kept apart. */
   speech: {

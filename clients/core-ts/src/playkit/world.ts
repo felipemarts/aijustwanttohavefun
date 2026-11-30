@@ -68,7 +68,7 @@ export function parseWorldMap(body: string | JV): WorldMap {
     const id = str(r, 'id');
     if (id === '') continue;
     m.order.push(id);
-    m.rooms.set(id, { zone: str(r, 'zone'), flags: strList(get(r, 'flags')), exits: members(get(r, 'exits')).map(([k, x]) => [k, text(x)]) });
+    m.rooms.set(id, { zone: str(r, 'zone'), flags: strList(get(r, 'flags')), exits: members(get(r, 'exits')).map(([k, x]) => [k, text(x)]), stations: strList(get(r, 'stations')) });
   }
   return m;
 }

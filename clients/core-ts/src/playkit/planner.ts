@@ -8,7 +8,7 @@ import type { Kit } from './kit.ts';
 import { away, str, strList } from './read.ts';
 import { findOne, signature, source, type Menu, type MenuAction } from './schema.ts';
 import { joinList, lower, plain, quoted, trimSpace, words } from './text.ts';
-import type { Decision, Memory, TurnInput, Update, World, WorldMap } from './types.ts';
+import type { Decision, MapRoom, Memory, TurnInput, Update, World, WorldMap } from './types.ts';
 
 const roomOf = (obsv: JV): JV | undefined => get(obsv, 'room');
 
@@ -177,6 +177,9 @@ type FixSet = [string, string[]][];
 /** A concrete option (or none) and its next-step text. */
 type Next = { option: MenuAction | null; text: string };
 
+/** One input a recipe lacks and the way chosen to get it (a member of GET /me craft.sources). */
+type CraftInput = { item: string; qty: number; way: JV };
+
 class Planner {
   readonly opts: MenuAction[] = [];
   limit: number;
@@ -292,7 +295,6 @@ class Planner {
     const obs = this.obs;
     const me = this.me;
     const n = this.nav;
-    const fallback = this.kit.config.planner.fallback;
     const told = (id: string) => this.input.memory.told.find((t) => t.quest === id)?.text ?? '';
     const explore = (why: string): Next => {
       const f = n.frontier();
@@ -342,15 +344,7 @@ class Planner {
             const g = this.goTowards(known, `, then ${then}${tag}`);
             if (g.option) return g;
           }
-          if (known === n.here && doo !== 'talk') {
-            // The quest's place is here: stay. Fight what is here (drops, XP) or wait for it to come back.
-            const fair = source(this.kit, 'fair_monsters', obs, me) ?? [];
-            if (fair.length > 0) {
-              const o = this.fix('attack', [['target', fair]], `next step: fight here (for ${target})`);
-              if (o) return { option: o, text: `you are where the quest sends you: fight here for ${target}${tag}` };
-            }
-            return { option: this.fix(fallback, [], `next step: wait here for ${target} to come back`), text: `you are where the quest sends you: wait here, ${target} comes back soon${tag}` };
-          }
+          if (known === n.here && doo !== 'talk') return this.stay(target, tag);
           return explore(`find ${target} for quest ${id}`);
         };
         switch (doo) {
@@ -449,6 +443,11 @@ class Planner {
             if (o) return { option: o, text: `journal: write what you did today${tag}` };
             break;
           }
+          case 'craft': {
+            const c = this.craft(target, tag);
+            if (c.text !== '') return c;
+            break;
+          }
           case 'contribute': {
             const ids = this.projectsHere();
             if (ids.length > 0) {
@@ -470,6 +469,124 @@ class Planner {
     }
     this.idle = true;
     return explore('no quest step to do here');
+  }
+
+  /** The quest's place is here: stay. Fight what is here (drops, XP) or wait for `what` to come back. */
+  stay(what: string, tag: string): Next {
+    const fair = source(this.kit, 'fair_monsters', this.obs, this.me) ?? [];
+    if (fair.length > 0) {
+      const o = this.fix('attack', [['target', fair]], `next step: fight here (for ${what})`);
+      if (o) return { option: o, text: `you are where the quest sends you: fight here for ${what}${tag}` };
+    }
+    return { option: this.fix(this.kit.config.planner.fallback, [], `next step: wait here for ${what} to come back`), text: `you are where the quest sends you: wait here, ${what} comes back soon${tag}` };
+  }
+
+  /**
+   * The craft step (README 10.5), from GET /me `craft`. A ready recipe (with a target, only that recipe): craft it at a
+   * station of the profession, or go to the nearest one. Else the cheapest recipe to complete gets its next input:
+   * bought, gathered or looted here, or the way to where it is. No text when me has no craft part.
+   */
+  craft(target: string, tag: string): Next {
+    const cr = get(this.me, 'craft');
+    if (!isObj(cr)) return { option: null, text: '' };
+    const station = str(cr, 'station');
+    const sources = get(cr, 'sources');
+    const gold = num(get(get(this.obs, 'you'), 'gold'));
+    const work = this.kit.config.planner.craftWork;
+    const ready: string[] = [];
+    let best: CraftInput[] | null = null;
+    let bestId = '';
+    let bestCost = -1;
+    for (const r of arr(get(cr, 'recipes'))) {
+      const id = str(r, 'id');
+      if (target !== '' && id !== target) continue;
+      if (isTrue(get(r, 'ready'))) {
+        ready.push(id);
+        continue;
+      }
+      let left = gold;
+      let cost = 0;
+      let plan: CraftInput[] | null = [];
+      for (const [item, qv] of members(get(r, 'missing'))) {
+        const qty = num(qv);
+        let found = false;
+        for (const w of arr(get(sources, item))) {
+          const how = str(w, 'how');
+          if (!Object.prototype.hasOwnProperty.call(work, how)) continue;
+          if (how === 'buy') {
+            const price = num(get(w, 'price'));
+            if (price * qty > left) continue;
+            left -= price * qty;
+          }
+          cost += num(get(w, 'steps')) + work[how]! * qty;
+          plan.push({ item, qty, way: w });
+          found = true;
+          break;
+        }
+        if (!found) {
+          plan = null;
+          break;
+        }
+      }
+      // Nothing missing yet not ready (malformed) counts as no plan, as in Go (a nil slice).
+      if (plan && plan.length > 0 && (bestCost < 0 || cost < bestCost)) {
+        best = plan;
+        bestId = id;
+        bestCost = cost;
+      }
+    }
+    const here = this.nav.here;
+    if (ready.length > 0) {
+      if (strList(get(roomOf(this.obs), 'stations')).includes(station)) {
+        const o = this.fix('craft', [['recipe', ready]], `next step: craft ${joinList(ready)}`);
+        if (o) return { option: o, text: `craft ${joinList(ready)}${tag}` };
+      }
+      const room = this.nearest((r) => r.stations.includes(station));
+      if (room !== '' && room !== here) {
+        const g = this.goTowards(room, `, then craft ${ready[0]!}${tag}`);
+        if (g.option) return g;
+      }
+      return { option: null, text: `craft ${ready[0]!} at a ${station} station${tag}` };
+    }
+    if (!best) return { option: null, text: `craft: no recipe whose inputs you can get now${tag}` };
+    const input = best.find((x) => str(x.way, 'room') === here) ?? best[0]!;
+    const room = str(input.way, 'room');
+    const how = str(input.way, 'how');
+    const forR = ` for ${bestId}`;
+    if (room === here) {
+      if (how === 'buy') {
+        const npc = str(input.way, 'npc');
+        const o = this.fix(
+          'shop_buy',
+          [
+            ['npc', [npc]],
+            ['item', [input.item]],
+          ],
+          `next step: buy ${input.item}${forR}`,
+        );
+        if (o) {
+          const props = get(o.params, 'properties') as JObj;
+          let bought = o;
+          if (has(props, 'qty')) {
+            props.set('qty', obj(['type', 'integer'], ['enum', [input.qty]]));
+            bought = { ...o, signatures: [signature('shop_buy', o.params)] };
+          }
+          return { option: bought, text: `shop_buy ${formatNumber(input.qty)} ${input.item} from ${npc}${forR}${tag}` };
+        }
+      } else if (how === 'gather') {
+        const o = this.fix('gather', [['resource', [input.item]]], `next step: gather ${input.item}${forR}`);
+        if (o) return { option: o, text: `gather ${input.item}${forR}${tag}` };
+      } else if (how === 'drop') {
+        const monster = str(input.way, 'monster');
+        const o = this.fix('attack', [['target', [monster]]], `next step: fight ${monster} (it drops ${input.item})`);
+        if (o) return { option: o, text: `attack ${monster} for its ${input.item}${forR}${tag}` };
+      }
+      return this.stay(input.item, tag);
+    }
+    const verb = how === 'gather' ? 'gather' : how === 'drop' ? `loot from ${str(input.way, 'monster')}` : 'buy';
+    const g = this.goTowards(room, `, then ${verb} ${input.item}${forR}${tag}`);
+    if (g.option) return g;
+    return { option: null, text: `${verb} ${input.item} at ${room}${forR}${tag}` };
   }
 
   /** Someone else is here, the character is claimed, and it has not been talking to no answer (README 10.3). */
@@ -591,12 +708,18 @@ class Planner {
 
   /** The nearest room (by route length, map order on a tie; the current room first) whose public flags include flag. */
   nearestFlag(flag: string): string {
+    return this.nearest((r) => r.flags.includes(flag));
+  }
+
+  /** The nearest room of the map (by route length, map order on a tie; the current room first) that matches; "" when none can be reached. */
+  nearest(match: (r: MapRoom) => boolean): string {
     const map = this.nav.map;
     if (!map) return '';
     let best = '';
     let bestLen = -1;
     for (const id of map.order) {
-      if (!(map.rooms.get(id)?.flags ?? []).includes(flag)) continue;
+      const r = map.rooms.get(id);
+      if (!r || !match(r)) continue;
       if (id === this.nav.here) return id;
       const d = this.nav.route(id);
       if (d && (bestLen < 0 || d.length < bestLen)) {

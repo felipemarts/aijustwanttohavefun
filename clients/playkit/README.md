@@ -224,7 +224,7 @@ sits next to the answer.
 7. `Resources: ` then `On the ground: ` (from R.resources, R.items): list(`<id> x<count>`) of entries with count > 0,
    + `.`; no line when none.
 8. When R.stations is not empty: `Stations: ` + list(stations) + `.`
-9. For each of `puzzles`, `escorts`, `project`, `projects` present in R: the key with its first letter upper-cased
+9. For each of `puzzles`, `escorts`, `project`, `projects`, `recipes` present in R: the key with its first letter upper-cased
    + `: ` + plain(canon(value), dataText) + `.`
 10. When `observation.pending` is an object, parts in this order: `party invite from ` + list(names),
     `friend request from ` + ..., `guild invite to ` + ..., `duel challenge from ` + ... (each only when its list is
@@ -516,8 +516,8 @@ A 1.7B model picks suicidal or pointless actions when it can. In v2 it cannot: t
 ### 10.1 Extra inputs and I/O
 
 - `input.map`: the character's server's `GET /api/public/world` (the public spectator map), parsed by
-  `parseWorldMap`: `order` (room ids in the order received) and per room `zone`, `flags` and `exits` as `[dir, room]`
-  pairs in order. Fetch it at the start of a session (cache an hour). Null when unavailable: routes then use only
+  `parseWorldMap`: `order` (room ids in the order received) and per room `zone`, `flags`, `exits` as `[dir, room]`
+  pairs in order, and `stations` (the crafting stations there; absent: none). Fetch it at the start of a session (cache an hour). Null when unavailable: routes then use only
   the rooms seen.
 - **Probing**: after the session's `/look` and after every action that changed the room, for each room returned by
   `toProbe(world, observation)` (the rooms behind the current exits whose danger is unknown, in exit order), read
@@ -640,7 +640,7 @@ observations and `code` the game's error code of a refused action:
   languages written without spaces). A room scores its best match's word count; the highest score wins, the first
   on a tie (the current room included).
 - **nearest(flag)**: the room of the map whose flags contain `flag` with the shortest route, the current room first,
-  map order on a tie.
+  map order on a tie. **nearestStation(kind)**: the same over the rooms whose `stations` contain `kind`.
 - **goTo(room, then)**: the route; option `move{dir:[first]}` labelled `next step`, text `go to <room>` + way + then.
 
 `next` (the first that applies; text without a concrete option yields only the `Next step:` line):
@@ -686,12 +686,31 @@ observations and `code` the game's error code of a refused action:
      replaced by `{"type":"integer","enum":[1]}` and `required` set to `["project","gold"]` ("next step: contribute 1
      gold to a village project here"), text `contribute 1 gold to <ids>` + tag; else goTo(nearest(
      `planner.townHallFlag`), `, then contribute 1 gold to a village project` + tag);
+   - `craft`, from `me.craft` (`GET /me`: `station`, the kind the profession works at; `recipes`, each `{id, ready:
+     true}` or `{id, missing: {item: qty}}`; `sources`, item -> its ways, nearest first, each `{how, room, steps}` with
+     `npc` and `price` for `buy`, `monster` for `drop`, `steps` counted from the profession's home station); no
+     `craft` (no profession): the step hint. With a target, only that recipe counts. When some are ready (R = their
+     ids in order): `room.stations` contains `station`: `craft{recipe: R}` ("next step: craft <list(R)>"), text
+     `craft <list(R)>` + tag; else goTo(nearestStation(`station`), `, then craft <R[0]>` + tag); else text
+     `craft <R[0]> at a <station> station` + tag. Else every recipe is costed: `left` = `you.gold`, cost 0; for each
+     missing item (in order) the first of its sources whose `how` is a key of `planner.craftWork` and, for `buy`,
+     whose `price` × qty <= left (left then drops by it); cost += `steps` + craftWork[how] × qty; an item with no
+     such source rules the recipe out. The lowest cost wins, the first on a tie (none: text `craft: no recipe whose
+     inputs you can get now` + tag). Its input to get: the first whose source `room` is the current room, else the
+     first; F = ` for <recipe>`. Here: `buy`: `shop_buy{npc:[npc], item:[item]}` with `qty` (when the params have
+     it) replaced by `{"type":"integer","enum":[qty]}` ("next step: buy <item>F"), text `shop_buy <n(qty)> <item>
+     from <npc>F` + tag; `gather`: `gather{resource:[item]}` ("next step: gather <item>F"), text `gather <item>F` +
+     tag; `drop`: `attack{target:[monster]}` ("next step: fight <monster> (it drops <item>)"), text `attack
+     <monster> for its <item>F` + tag; when that option cannot be made (a depleted resource, a monster too strong or
+     gone), *stay*(item). Elsewhere: goTo(room, `, then <verb> <item>F` + tag), verb `buy`, `gather` or `loot from
+     <monster>`; no route: text `<verb> <item> at <room>F` + tag. The costs count steps from the home station, not
+     from here, so the choice does not change on the way;
    - otherwise the step hint text (as 5.5) + tag, no option.
    *elsewhere*(known, then): known room, else `placeIn(told text of this quest)`; when it is a room other than here
-   and goTo works: that. When it is the current room (and the step is not `talk`): stay: `attack{target:
-   fair_monsters}` ("next step: fight here (for <target>)"), text `you are where the quest sends you: fight here for
-   <target>` + tag; with no fair monster here, the fallback ("next step: wait here for <target> to come back"), text
-   `you are where the quest sends you: wait here, <target> comes back soon` + tag. Else explore.
+   and goTo works: that. When it is the current room (and the step is not `talk`): *stay*(target). Else explore.
+   *stay*(what): `attack{target: fair_monsters}` ("next step: fight here (for <what>)"), text `you are where the
+   quest sends you: fight here for <what>` + tag; with no fair monster here, the fallback ("next step: wait here for
+   <what> to come back"), text `you are where the quest sends you: wait here, <what> comes back soon` + tag.
 5. No step: explore with why `no quest step to do here`; but with an owner command, no option, not lost, and the
    text `no quest step to do here: do what your owner asks.` (the frontier move still comes at step 6 of 10.2).
 
@@ -728,7 +747,7 @@ v1 is the state of this folder before `version` 2.0.0 (it already had `alwaysOff
 
 - `playkit.json`: `version` 2.0.0; new section `planner` (`menuSize`, `ownerMenuSize`, `fleeBelow`, `recoverBelow`,
   `potionBelow`, `recoverWaitSeconds`, `healingItems`, `healSkills`, `restFlag`, `visitWindow`, `visitMax`,
-  `deaths`, `safeAccepts`, `fallback`, `blockedCodes`, `blockedTurns`, `boardFlag`, `townHallFlag`) and section `speech` (`actions`, `remember`, `similar`, `opener`, `maxUnanswered`,
+  `deaths`, `safeAccepts`, `fallback`, `blockedCodes`, `blockedTurns`, `boardFlag`, `townHallFlag`, `craftWork`) and section `speech` (`actions`, `remember`, `similar`, `opener`, `maxUnanswered`,
   `quietTurns`, `addressedTurns`, `promptAfter`, `examples` per language, `politeMarkers`).
 - Rules: the planner (10.2) replaces the legal menu by a curated one, with the modes fallen, survive (low HP or an
   outclassed opponent), fight, recover and normal; `buildTurn` returns `mode` and `end`; menu entries carry `label`
@@ -739,8 +758,9 @@ v1 is the state of this folder before `version` 2.0.0 (it already had `alwaysOff
   similarity and opener refusals against recent lines and the tone examples (10.3); navigation over the public map with danger,
   deaths and visit limits (10.5); `observeProbe`, `toProbe`, `parseWorldMap`, `words`; `observe` records danger and room names; gated exits
   learnt in `track` and kept off routes; `placeIn` also by remembered room names; next steps for `friend`, `party`,
-  `trade` (the token trade of 1 gold), `board_post`, `journal`, `contribute` (the token contribution of 1 gold), `level` (fight here or go where monsters of the level are)
-  and `profession`; `trade_accept` offered after the safe accepts;
+  `trade` (the token trade of 1 gold), `board_post`, `journal`, `contribute` (the token contribution of 1 gold), `level` (fight here or go where monsters of the level are),
+  `profession` and `craft` (from `GET /me` `craft`, costed with `planner.craftWork`; stations from the map's `stations`);
+  `trade_accept` offered after the safe accepts;
   numeric enums shaped without quotes in signatures; agents marked `away` are left out of the social targets, the
   say labels and speech gating, and shown `away` in People here.
 - Memory gains `visits`, `deaths`, `said`, `speech {unanswered, quiet}`, `addressed {from, kind, text, age}`,
@@ -749,6 +769,7 @@ v1 is the state of this folder before `version` 2.0.0 (it already had `alwaysOff
 - Templates: `system.txt` gains the two voice lines (10.6); its `thought`/`note` line asks for them in
   `{{language_name}}` and no longer says "without your name" (the core strips a leading own name instead). Its answer line shows `"thought": "<in {{language_name}}>"`. `turn.txt`: the `next` placeholder now holds the
   planner's next-step text. Action lines gain ` - <label>` and optional `<chat>` lines (4.1, 10.2).
+- Place block: `recipes` (at a station of the profession) shown like `projects`.
 - Vectors: new `planner.json` and `map.json`; `memory.json` adds `track` cases; `decisions.json` adds the
   similarity and opener cases; every case of `prompts.json` changed (curated menus, the voice lines).
 - New: `bench/situations.json` and section 11.
