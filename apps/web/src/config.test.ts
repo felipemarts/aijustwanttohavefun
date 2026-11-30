@@ -37,3 +37,12 @@ describe('stream sound switch', () => {
     expect(parseConfig('?promo=1&sound=1', false).sound).toBe(true);
   });
 });
+
+describe('director stay switch', () => {
+  it('is off by default and clamped to 12..300 seconds', () => {
+    expect(parseConfig('', false).stay).toBeNull();
+    expect(parseConfig('?stay=40', false).stay).toBe(40);
+    expect(parseConfig('?stay=2', false).stay).toBe(12);
+    expect(parseConfig('?stay=9999', false).stay).toBe(300);
+  });
+});

@@ -6,6 +6,7 @@ import {
   type DirectorMemory,
   type DirectorWorld,
   directorStep,
+  holdStars,
   initialDirector,
   rankMoments,
   resumedDirector,
@@ -253,5 +254,21 @@ describe('starCaption', () => {
     expect(starCaption('Pip', 'r', [ev('level_up', 0, 'Pip', 'r')], DIRECTOR.captionMaxAgeMs + 1).key).toBe(
       'ui.director.caption.following',
     );
+  });
+});
+
+describe('holdStars', () => {
+  it('only ever lengthens the stays', () => {
+    const before = { ...DIRECTOR };
+    try {
+      holdStars(40);
+      expect(DIRECTOR.minStayMs).toBe(40_000);
+      expect(DIRECTOR.bigCutAfterMs).toBe(20_000);
+      expect(DIRECTOR.maxStayMs).toBe(120_000);
+      holdStars(5);
+      expect(DIRECTOR.minStayMs).toBe(40_000);
+    } finally {
+      Object.assign(DIRECTOR, before);
+    }
   });
 });

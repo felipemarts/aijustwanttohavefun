@@ -39,6 +39,16 @@ export const DIRECTOR = {
   returnMinLeftMs: 10_000,
 };
 
+/**
+ * A broadcast's slower cuts (`?stay=`): each star is held at least `staySec` seconds, a big moment elsewhere cuts in
+ * only after half of that, and the longest stay grows to match.
+ */
+export function holdStars(staySec: number): void {
+  DIRECTOR.minStayMs = Math.max(DIRECTOR.minStayMs, staySec * 1000);
+  DIRECTOR.bigCutAfterMs = Math.max(DIRECTOR.bigCutAfterMs, staySec * 500);
+  DIRECTOR.maxStayMs = Math.max(DIRECTOR.maxStayMs, staySec * 3000);
+}
+
 /** What the director needs to know about an agent (the public world view's position record). */
 export type StarAgent = Pick<AgentPos, 'n' | 'r' | 'l' | 'f'>;
 

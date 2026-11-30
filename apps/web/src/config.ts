@@ -4,7 +4,8 @@
  * Stream promo (a 24/7 broadcast of director mode): `?promo=1` shows an invitation to join every `promoEvery`
  * seconds (default 360) for `promoFor` seconds (default 25), in the two languages of `promoLangs` (default
  * `en,pt-BR`). `?sound=1` turns the spoken director on without the viewer's click: a capture tool driving the page
- * has no viewer to click (it supplies its own speech engine in place of the browser's).
+ * has no viewer to click (it supplies its own speech engine in place of the browser's). `?stay=40` holds each star of
+ * the director at least that many seconds (12 to 300).
  */
 import type { DayPhase } from '@ajwf/shared';
 import { isLang, type Lang } from './i18n/languages';
@@ -26,6 +27,7 @@ export type AppConfig = {
   builtAll: boolean;
   promo: { every: number; for: number; langs: Lang[] } | null;
   sound: boolean;
+  stay: number | null;
 };
 
 export function parseConfig(search: string, reducedMotion: boolean): AppConfig {
@@ -43,7 +45,13 @@ export function parseConfig(search: string, reducedMotion: boolean): AppConfig {
     builtAll: q.get('built') === 'all',
     promo: q.get('promo') === '1' ? parsePromo(q) : null,
     sound: q.get('sound') === '1',
+    stay: parseStay(q.get('stay')),
   };
+}
+
+function parseStay(v: string | null): number | null {
+  const n = Number.parseInt(v ?? '', 10);
+  return Number.isFinite(n) ? Math.max(12, Math.min(300, n)) : null;
 }
 
 function parsePromo(q: URLSearchParams): { every: number; for: number; langs: Lang[] } {
