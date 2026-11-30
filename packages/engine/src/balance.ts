@@ -17,7 +17,7 @@ export const BALANCE = {
   startRoom: 'village.square',
   templeRoom: 'village.temple',
 
-  ap: { max: 240, regenMs: 2 * MIN },
+  ap: { max: 10_000, regenMs: 6_000 },
 
   hp: { base: 40, perVit: 8, perLevel: 10 },
   mp: { base: 20, perInt: 5 },

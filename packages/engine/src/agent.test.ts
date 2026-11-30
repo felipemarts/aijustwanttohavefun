@@ -11,10 +11,10 @@ describe('AP', () => {
     const a = k.add('Pip', 'warrior');
     a.ap = 0;
     a.apAt = k.now;
-    k.advance(BALANCE.ap.regenMs * 3 + 30 * SEC);
+    k.advance(BALANCE.ap.regenMs * 3 + BALANCE.ap.regenMs / 2);
     k.refresh(a);
     expect(a.ap).toBe(3);
-    k.advance(BALANCE.ap.regenMs - 30 * SEC);
+    k.advance(BALANCE.ap.regenMs / 2);
     k.refresh(a);
     expect(a.ap).toBe(4);
     k.advance(BALANCE.ap.regenMs * 10_000);

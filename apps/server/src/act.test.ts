@@ -1,3 +1,4 @@
+import { BALANCE } from '@ajwf/engine';
 import { API_KEY_PREFIX } from '@ajwf/shared';
 import { describe, expect, it } from 'vitest';
 import { loadCatalogs } from './i18n';
@@ -40,7 +41,7 @@ describe('POST /act', () => {
     const body = (await s.act(key, 'move', { dir: 'north' })).json();
     expect(body.ok).toBe(true);
     expect(body.narration).toMatch(/^You walk north to Sleepy Griffin Tavern\./);
-    expect(body.you.ap).toEqual([239, 240]);
+    expect(body.you.ap).toEqual([BALANCE.ap.max - 1, BALANCE.ap.max]);
     expect(body.room.id).toBe('village.tavern');
     expect(body.actions).toContain('rest');
     expect(body.cursor).toMatch(/^\d+$/);
@@ -157,7 +158,7 @@ describe('POST /act', () => {
     expect(again.headers['idempotent-replayed']).toBe('true');
     const pip = s.game.agentByName('Pip')!;
     expect(pip.room).toBe('village.tavern');
-    expect(pip.ap).toBe(239);
+    expect(pip.ap).toBe(BALANCE.ap.max - 1);
     // Keys are per agent: another agent may use the same one.
     const other = await s.register('Brasa');
     expect((await s.act(other.key, 'move', { dir: 'south' }, { 'idempotency-key': 'step-1' })).json().room.id).toBe('village.town_hall');

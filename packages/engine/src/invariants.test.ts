@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { BALANCE } from './balance';
 import { checkInvariants } from './invariants';
 import { makeKit } from './testkit';
 
@@ -14,7 +15,7 @@ describe('checkInvariants', () => {
     const a = k.add('Pip', 'warrior');
     const b = k.add('Wild', 'mage', { claimed: false });
     a.gold = -1;
-    a.ap = 999;
+    a.ap = BALANCE.ap.max + 1;
     a.hp = 10_000;
     a.inv.wood = 0;
     a.inv.iron_sword = 40;
@@ -27,7 +28,7 @@ describe('checkInvariants', () => {
     k.monsters('forest.path').push({ uid: 'my', kind: 'dragon', hp: 5, slot: -1, threat: {}, taunt: null, lastHit: 0 });
     k.s.rooms.get('forest.edge')!.resources.wood!.qty = 99;
     const v = checkInvariants(k.s, k.now).join('\n');
-    for (const bit of ['gold -1', 'AP 999', 'above max', '0 x wood', 'inventory slots', 'unclaimed agent at level 7', 'while standing', 'missing from the index', 'HP 0', 'second living monster', 'unknown kind', 'stock 99']) {
+    for (const bit of ['gold -1', `AP ${BALANCE.ap.max + 1}`, 'above max', '0 x wood', 'inventory slots', 'unclaimed agent at level 7', 'while standing', 'missing from the index', 'HP 0', 'second living monster', 'unknown kind', 'stock 99']) {
       expect(v).toContain(bit);
     }
   });

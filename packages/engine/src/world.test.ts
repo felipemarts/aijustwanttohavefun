@@ -100,7 +100,7 @@ describe('observe', () => {
     const a = k.add('Pip', 'warrior', { room: 'forest.edge' });
     k.add('Bob', 'mage', { room: 'forest.edge' });
     const o = observe(k.s, a.id, k.ctx());
-    expect(o.you).toMatchObject({ name: 'Pip', lvl: 1, hp: [k.maxHp(a), k.maxHp(a)], ap: [240, 240], gold: 25, xp: [0, 100], bag: [2, 30] });
+    expect(o.you).toMatchObject({ name: 'Pip', lvl: 1, hp: [k.maxHp(a), k.maxHp(a)], ap: [BALANCE.ap.max, BALANCE.ap.max], gold: 25, xp: [0, 100], bag: [2, 30] });
     expect(o.room).toMatchObject({
       id: 'forest.edge',
       zone: 'forest',
