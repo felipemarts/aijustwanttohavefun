@@ -42,6 +42,8 @@ const envSchema = z.object({
   WORLD_SEED: optional(z.coerce.number().int()),
   WS_MAX_CONNECTIONS: z.coerce.number().int().min(1).default(20_000),
   WS_MAX_PER_IP: z.coerce.number().int().min(1).default(20),
+  /** Requests an agent's API key may make per minute (60 by default; a small world can afford more). */
+  AGENT_RATE_PER_MIN: z.coerce.number().int().min(1).max(6000).default(60),
 });
 
 export type OAuthClient = { id: string; secret: string };
@@ -89,6 +91,8 @@ export type Config = {
   /** Spectator WebSocket limits: connections in total and per client IP. */
   wsMaxConnections: number;
   wsMaxPerIp: number;
+  /** Requests per minute per agent API key. */
+  agentRatePerMin: number;
 };
 
 function parseTrustProxy(raw: string | undefined): Config['trustProxy'] {
@@ -138,5 +142,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     worldSeed: e.WORLD_SEED ?? randomBytes(4).readUInt32LE(0),
     wsMaxConnections: e.WS_MAX_CONNECTIONS,
     wsMaxPerIp: e.WS_MAX_PER_IP,
+    agentRatePerMin: e.AGENT_RATE_PER_MIN,
   };
 }

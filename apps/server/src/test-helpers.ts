@@ -67,6 +67,7 @@ export async function makeServer<S extends Store = MemoryStore>(
     worldSeed: 42,
     wsMaxConnections: o.wsMaxConnections ?? 100,
     wsMaxPerIp: o.wsMaxPerIp ?? 10,
+    agentRatePerMin: 60,
     ...o.config,
   };
   // Without an explicit store, S is its default (MemoryStore), so tests can inspect what was written.

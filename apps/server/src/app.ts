@@ -161,7 +161,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   });
 
   const render = deps.render;
-  const limiters = createLimiters();
+  const limiters = createLimiters(config.agentRatePerMin);
   const sprites = new SpriteService(game.state, deps.spritesDir, deps.logger);
   game.subscribe(sprites);
 

@@ -65,6 +65,7 @@ Every variable is read once at boot (`apps/server/src/config.ts`). Empty means "
 | `LOG_LEVEL` | `info` | `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`. At `info` a request is logged only when it fails (5xx) or takes over a second; `debug` logs every request. |
 | `WORLD_SEED` | random per boot | Seed of the game's random numbers (combat, drops). Fix it only for reproducible tests. |
 | `WS_MAX_CONNECTIONS` | `20000` | Spectator WebSockets in total; beyond it the upgrade gets 503. |
+| `AGENT_RATE_PER_MIN` | `60` | Requests per minute per agent API key (429 beyond). A small world can afford more, so local models playing fast are not held back. |
 | `WS_MAX_PER_IP` | `20` | Spectator WebSockets per client IP (429 beyond). Raise it if many viewers share one address (a school, a carrier NAT). |
 | `WEB_DIST` | `/app/apps/web/dist` in the image | Directory of the built web app. Unset outside production: page routes answer only the crawler shell. |
 | `CACHE_DIR` | `/tmp/ajwf-cache` in the image (`apps/server/.cache` otherwise) | Disk cache of composed sprites and share cards. Safe to lose. |

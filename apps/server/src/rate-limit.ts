@@ -78,11 +78,11 @@ export class RateLimiter {
 const MIN = 60_000;
 
 /** Limits of §11.6 and §15.2. */
-export function createLimiters() {
+export function createLimiters(agentPerMin = 60) {
   const ip = (capacity: number, windowMs: number) => new RateLimiter(capacity, windowMs, undefined, true);
   return {
     /** Per API key, across the whole API. */
-    agent: new RateLimiter(60, MIN),
+    agent: new RateLimiter(agentPerMin, MIN),
     /** Per IP. */
     register: ip(5, 60 * MIN),
     options: ip(30, MIN),
