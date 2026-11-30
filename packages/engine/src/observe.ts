@@ -8,6 +8,7 @@ import { bondLevel, bondScore, type BondLevel } from './bond';
 import { escortsHere, type EscortView } from './escort';
 import { gateBlocker } from './gates';
 import { goodsView } from './goods';
+import { recipesHere, type RecipeSeen } from './crafting';
 import { canManage, guildOf } from './guild';
 import { partyOf } from './party';
 import { PUZZLE_CLASS, puzzleViews, type PuzzleView } from './puzzles';
@@ -103,6 +104,8 @@ export type Observation = {
     project?: CivicSeen['project'];
     /** At the town hall: projects open to contributions. */
     projects?: CivicSeen['projects'];
+    /** At a station of the agent's profession: its recipes, ready ones first, each ready or with what it lacks. */
+    recipes?: RecipeSeen[];
   };
   time: string;
   actions: ActionName[];
@@ -328,6 +331,8 @@ export function observe(s: WorldState, agentId: string, ctx: { now: number; rng:
   const civic = civicSeen(s, a);
   if (civic.project) room.project = civic.project;
   if (civic.projects) room.projects = civic.projects;
+  const recipes = recipesHere(c, a, def.stations);
+  if (recipes?.length) room.recipes = recipes;
 
   const obs: Observation = {
     you: {

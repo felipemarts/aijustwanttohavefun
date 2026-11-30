@@ -11,6 +11,7 @@ export { registerAgent, unregisterAgent, nameAvailable, deactivateAgent, reactiv
 export { createWorld, spawnSlots, refreshResource } from './world';
 export { exportDirty, exportAll, restoreWorld, type Snapshot } from './snapshot';
 export { derive, touch, slotsUsed, capacity, isStackable, shownHp, vitalsNow, type Derived, type Vitals } from './agent';
+export { craftView, knownRecipes, recipesHere, recipeSeen, stationOf, type CraftSource, type CraftView, type RecipeSeen } from './crafting';
 export { dailyQuests, nextTutorial, questView, questReady } from './quests';
 export { msg, inboxSince, GameError } from './run';
 export { shopBuyPrice, restCost } from './actions/npc';

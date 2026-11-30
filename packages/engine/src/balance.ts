@@ -191,6 +191,9 @@ export const BALANCE = {
   /** Directions shown in route hints (quest_hint.path, quest_giver_elsewhere). */
   routes: { hintMax: 8 },
 
+  /** Recipes listed in the room at a station of the agent's profession (`room.recipes`; `GET /me` lists them all). */
+  craft: { listed: 8 },
+
   /** Waits in hints are told in seconds below this many seconds, in minutes from it (`waitParams`). */
   waitHint: { minutesFromSec: 120 },
 
