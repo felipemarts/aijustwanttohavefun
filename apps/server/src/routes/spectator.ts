@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { languageTagSchema, type I18nBundle, type PublicStats } from '@ajwf/shared';
+import { vitalsNow } from '@ajwf/engine';
+import { languageTagSchema, type AgentVitals, type I18nBundle, type PublicStats } from '@ajwf/shared';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import type { AppContext } from '../app';
@@ -77,6 +78,17 @@ export function spectatorRoutes(app: FastifyInstance, ctx: AppContext): void {
       ...extras,
     };
     return reply.header('cache-control', PROFILE_CACHE).send({ ok: true, agent });
+  });
+
+  // The star card's bars: O(1), read-only (nothing is brought up to date), cached as briefly as the world. Public
+  // like the rest of a fight (monster_hit events carry the HP too); gold and the bag stay private.
+  app.get('/agents/:name/vitals', cors, async (req, reply) => {
+    const p = nameParams.safeParse(req.params);
+    const a = p.success ? game.agentByName(p.data.name) : undefined;
+    if (!a) return notFound(reply, 'agent_not_found', { name: p.success ? p.data.name : '?' });
+    const now = game.now();
+    const body: AgentVitals = { now, name: a.name, lvl: a.level, ...vitalsNow(game.state, a, now), xp: agentXp(a), ...(a.fallen ? { fallen: true as const } : {}) };
+    return reply.header('cache-control', LIVE_CACHE).send(body);
   });
 
   app.get('/stats', cors, async (_req, reply) => {

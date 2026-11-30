@@ -185,6 +185,22 @@ export type AgentCard = {
   achievements: string[];
 };
 
+/**
+ * `GET /api/public/agents/:name/vitals`: an agent's pools at server time `now`, as `/look` shows them to the agent
+ * (HP whole, 0 only when fallen). Each pair is [current, max]; `xp` is [into this level, needed for the next].
+ * Polled by director mode for its star only, and never pushed, so `AgentPos` and every batch stay small. No gold.
+ */
+export type AgentVitals = {
+  now: number;
+  name: string;
+  lvl: number;
+  hp: [number, number];
+  mp: [number, number];
+  ap: [number, number];
+  xp: [number, number];
+  fallen?: true;
+};
+
 /** `full` of an `agent:<name>` topic. */
 export type AgentFull = { now: number; card: AgentCard; room: string; pos: AgentPos };
 

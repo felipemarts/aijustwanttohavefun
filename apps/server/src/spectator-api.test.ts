@@ -1,4 +1,4 @@
-import type { I18nBundle, PublicStats, RoomFull, WorldFull } from '@ajwf/shared';
+import type { AgentVitals, I18nBundle, PublicStats, RoomFull, WorldFull } from '@ajwf/shared';
 import { xpToNext } from '@ajwf/engine';
 import { describe, expect, it } from 'vitest';
 import { loadCatalogs } from './i18n';
@@ -42,6 +42,35 @@ describe('/api/public', () => {
     expect(a).toMatchObject({ profession: null, xp: [0, xpToNext(1)], bio_lang: 'en' });
     expect(res.body).not.toMatch(/secret plan|gold|inventory/);
     expect((await s.app.inject({ method: 'GET', url: '/api/public/agents/Nobody' })).statusCode).toBe(404);
+  });
+
+  it("serves an agent's vitals as /look shows them, at server time, briefly cacheable, without gold; reading changes nothing", async () => {
+    const s = await makeServer();
+    const { key } = await s.register('Pip');
+    const pip = s.game.agentByName('Pip')!;
+    pip.gold = 7741;
+    pip.hp = 12.2;
+    pip.mp = 3;
+    pip.regenAt = s.clock.now();
+    s.clock.advance(90_000);
+    const before = JSON.stringify(pip);
+    const res = await s.app.inject({ method: 'GET', url: '/api/public/agents/pip/vitals' });
+    expect(res.statusCode).toBe(200);
+    expect(res.headers['access-control-allow-origin']).toBe('*');
+    expect(res.headers['cache-control']).toBe('public, max-age=2');
+    const v = res.json() as AgentVitals;
+    expect(JSON.stringify(pip)).toBe(before);
+    const you = (await s.get(key, '/api/v1/look')).json().you;
+    expect(v).toEqual({ now: s.clock.now(), name: 'Pip', lvl: 1, hp: you.hp, mp: you.mp, ap: you.ap, xp: [0, xpToNext(1)] });
+    expect(v.hp[0]).toBeGreaterThan(13);
+    expect(res.body).not.toContain('7741');
+    // Fallen: 0 HP and the flag.
+    pip.fallen = { at: s.clock.now(), until: s.clock.now() + 600_000, by: '@mon:wolf' };
+    pip.hp = 0;
+    expect((await s.app.inject({ method: 'GET', url: '/api/public/agents/Pip/vitals' })).json()).toMatchObject({ hp: [0, you.hp[1]], fallen: true });
+    const missing = await s.app.inject({ method: 'GET', url: '/api/public/agents/Nobody/vitals' });
+    expect(missing.statusCode).toBe(404);
+    expect(missing.json().error.code).toBe('NOT_FOUND');
   });
 
   it("names an agent's party (size, leader, a few members), as public as the party_join event", async () => {
