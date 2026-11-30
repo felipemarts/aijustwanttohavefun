@@ -92,12 +92,15 @@ export function LivePage() {
             </button>
             {director.enabled ? <SoundToggle /> : null}
           </div>
-          {/* Director mode plays the world with a delay (it looks ahead to choose whom to follow); manual is live. */}
-          <span className={`broadcast-tag ${director.enabled ? 'is-delayed' : 'is-live'}`}>
-            {director.enabled
-              ? tr.t('ui.director.delay', { s: Math.round(BROADCAST_DELAY.maxMs / 1000) })
-              : tr.t('ui.director.live')}
-          </span>
+          {/* Director mode plays the world with a delay (it looks ahead to choose whom to follow); manual is live.
+              A stream (`?promo=1`) has its own delay and no use for the note. */}
+          {config.promo ? null : (
+            <span className={`broadcast-tag ${director.enabled ? 'is-delayed' : 'is-live'}`}>
+              {director.enabled
+                ? tr.t('ui.director.delay', { s: Math.round(BROADCAST_DELAY.maxMs / 1000) })
+                : tr.t('ui.director.live')}
+            </span>
+          )}
         </div>
         <div className="zoom-buttons">
           <button
