@@ -241,6 +241,7 @@ function contextActions(run: Run, a: AgentState, o: Observation['room'], pending
   }
   if (o.agents.length) {
     out.push('trade_offer', 'party_invite');
+    if (o.agents.some((b) => b.rel !== 'friend')) out.push('friend_request');
     if (a.claimed) out.push('give');
     // Lawless ground: other agents are fair game for those old enough; Rogues also pick pockets (in the village at night).
     const P = BALANCE.pvp;

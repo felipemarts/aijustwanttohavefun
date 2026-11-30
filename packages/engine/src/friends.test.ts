@@ -38,6 +38,17 @@ describe('friends', () => {
     expect(checkInvariants(k.s, k.now)).toEqual([]);
   });
 
+  it('friend_request is offered while someone in the room is not a friend yet (the First Friend quest needs it)', () => {
+    const k = makeKit();
+    const a = k.add('Pip', 'warrior');
+    expect(observe(k.s, a.id, k.ctx()).actions).not.toContain('friend_request');
+    const b = k.add('Bob', 'mage');
+    expect(observe(k.s, a.id, k.ctx()).actions).toContain('friend_request');
+    k.ok(a, 'friend_request', { agent: 'Bob' });
+    k.ok(b, 'friend_accept', { agent: 'Pip' });
+    expect(observe(k.s, a.id, k.ctx()).actions).not.toContain('friend_request');
+  });
+
   it('asking someone who already asked you makes you friends at once', () => {
     const k = makeKit();
     const a = k.add('Pip', 'warrior');

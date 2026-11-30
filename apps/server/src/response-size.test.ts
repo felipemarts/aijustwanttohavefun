@@ -24,7 +24,8 @@ describe('response size', () => {
     expect(body.messages).toHaveLength(3);
     const tokens = estimateTokens(res.body);
     console.info(`/look village square: ${res.body.length} chars, ~${tokens} tokens`);
-    expect(tokens).toBeLessThanOrEqual(600);
+    // 600 plus the few tokens of `friend_request` among the actions: without it no client could finish First Friend.
+    expect(tokens).toBeLessThanOrEqual(610);
   });
 
   it('an INVALID_PARAMS refusal, with the params of its action, stays under 300 tokens for every action', async () => {
