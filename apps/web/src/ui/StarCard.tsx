@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { type FullProfile, parseFullProfile } from '../data/api';
-import { useAgentPos, useLiveVillage } from '../data/store';
+import { store, useAgentPos, useLiveVillage } from '../data/store';
+import { parseVitals, type Pool, type ShownVitals, starVitals, VITALS } from '../data/vitals';
 import { useT } from '../i18n/store';
 import type { Translator } from '../i18n/translator';
 import { useDirector, useStarView } from '../map/controller';
@@ -10,6 +11,7 @@ import { GuildBanner, PixelIcon } from './common';
 import { useApp } from './context';
 import { safeLang } from './LogLine';
 import { SpriteFrame } from './SpriteFrame';
+import { fmtInt } from '../view/format';
 
 /** Profiles of recent stars, so a star who comes back shows at once (refreshed after a minute). */
 const cache = new Map<string, { at: number; profile: FullProfile | null }>();
@@ -39,6 +41,90 @@ function useStarProfile(name: string | null): FullProfile | null {
   return profile;
 }
 
+/**
+ * The star's vitals as the delayed screen may show them. While the card is up (director on) and the tab is visible,
+ * the vitals route is polled every few seconds in real time; the samples wait in `starVitals` until the display
+ * clock reaches the time they describe. A monster's blow on the star moves the HP bar at once (its event comes on
+ * the delayed clock already), and the pick is redone every second as the display clock moves.
+ */
+function useStarVitals(name: string | null): ShownVitals | null {
+  const { source } = useApp();
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    if (!name) return;
+    let alive = true;
+    const poll = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void source.getJson(`/api/public/agents/${encodeURIComponent(name)}/vitals`).then((body) => {
+        const s = parseVitals(body);
+        if (alive && s && s.name === name) starVitals.add(s);
+      });
+    };
+    poll();
+    const polling = setInterval(poll, VITALS.pollMs);
+    const ticking = setInterval(() => redraw((n) => n + 1), 1000);
+    const off = store.onChanges((ch) => {
+      let hit = false;
+      for (const ev of ch.events) if (starVitals.hit(ev, name)) hit = true;
+      if (hit) redraw((n) => n + 1);
+    });
+    return () => {
+      alive = false;
+      clearInterval(polling);
+      clearInterval(ticking);
+      off();
+    };
+  }, [name, source]);
+  return name ? starVitals.at(name, store.displayNow()) : null;
+}
+
+type VitalKey = 'hp' | 'mp' | 'xp' | 'ap';
+
+/** HP, MP, XP to the next level and AP as stepped pixel bars; a pool nothing told yet is left out. */
+function StarVitals({ name, v, level }: { name: string; v: ShownVitals; level: number | null }) {
+  const tr = useT();
+  const n = (x: number) => fmtInt(tr.lang, Math.floor(x));
+  const rows: { key: VitalKey; pool: Pool; text: string; aria: string }[] = [];
+  const plain = (key: Exclude<VitalKey, 'xp'>, pool: Pool | null) => {
+    if (!pool) return;
+    const p = { cur: n(pool[0]), max: n(pool[1]) };
+    rows.push({ key, pool, text: `${p.cur}/${p.max}`, aria: tr.t(`ui.director.vitals.${key}_aria`, p) });
+  };
+  plain('hp', v.hp);
+  plain('mp', v.mp);
+  if (v.xp) {
+    const pct = Math.min(99, Math.floor((v.xp[0] / v.xp[1]) * 100));
+    const next = (v.lvl ?? level ?? 0) + 1;
+    rows.push({ key: 'xp', pool: v.xp, text: tr.t('ui.director.vitals.xp_pct', { pct }), aria: tr.t('ui.director.vitals.xp_aria', { pct, level: next }) });
+  }
+  plain('ap', v.ap);
+  if (!rows.length) return null;
+  return (
+    <div className="star-vitals" role="group" aria-label={tr.t('ui.director.vitals.label', { name })}>
+      {rows.map(({ key, pool, text, aria }) => (
+        <div key={key} className={`star-vital vital-${key}`} title={aria}>
+          <span className="star-vital-name" aria-hidden="true">
+            {tr.t(`ui.director.vitals.${key}`)}
+          </span>
+          <span
+            className="star-vital-bar"
+            role="meter"
+            aria-valuemin={0}
+            aria-valuemax={pool[1]}
+            aria-valuenow={Math.floor(pool[0])}
+            aria-label={aria}
+          >
+            <span className="star-vital-fill" style={{ inlineSize: `${Math.round(Math.max(0, Math.min(1, pool[0] / pool[1])) * 100)}%` }} />
+          </span>
+          <span className="star-vital-num" aria-hidden="true">
+            {text}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Agent words (a say, a wish, a speech): a text node in a quote, with its language, never markup. */
 function Quote({ quote, className = '' }: { quote: NonNullable<Activity['quote']>; className?: string }) {
   const lang = safeLang(quote.lang);
@@ -65,6 +151,7 @@ export function StarCard() {
   const star = d.enabled && d.star && view.star === d.star ? d.star : null;
   const pos = useAgentPos(star);
   const profile = useStarProfile(star);
+  const vitals = useStarVitals(star);
   const village = useLiveVillage();
   if (!star || !view.now) return null;
   const flags = pos?.f ?? '';
@@ -115,6 +202,14 @@ export function StarCard() {
             </span>
           ))}
         </div>
+        {vitals ? (
+          <StarVitals
+            name={star}
+            level={level}
+            // The position says fallen on the same delayed clock: the bar empties with it.
+            v={flags.includes('d') && vitals.hp ? { ...vitals, hp: [0, vitals.hp[1]] } : vitals}
+          />
+        ) : null}
         <div className={`star-now tone-${now.tone}`} key={`${now.key}|${now.ts}`}>
           <PixelIcon icon={now.icon} tone={now.tone} size={20} />
           <span className="star-now-text">{line(tr, now)}</span>

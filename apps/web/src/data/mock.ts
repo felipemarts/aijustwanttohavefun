@@ -5,6 +5,7 @@
  */
 import {
   type AgentPos,
+  type AgentVitals,
   type DayPhase,
   eventPoints,
   INTEREST,
@@ -13,6 +14,7 @@ import {
   roundPoints,
   SayTracker,
   selectIncrements,
+  SPECTATOR_FX_FIELDS,
   type SpectatorEvent,
   type WorldFull,
 } from '@ajwf/shared';
@@ -203,7 +205,20 @@ type MockAgent = {
   stress: boolean;
   /** Answers someone who just spoke in the room (a conversation), on its next action. */
   reply: boolean;
+  /** Pools for the star card (`/vitals`), regenerating out of a fight from `restAt` (see `refreshVitals`). */
+  hp: number;
+  mp: number;
+  ap: number;
+  restAt: number;
 };
+
+/** Plausible maxima of the mock's pools, growing with the level like the game's. */
+function mockMax(p: AgentPos): { hp: number; mp: number; ap: number } {
+  const casts = p.c === 'mage' || p.c === 'cleric';
+  return { hp: 50 + p.l * 14 + (p.c === 'warrior' ? 20 : 0), mp: 20 + p.l * 5 + (casts ? 25 : 0), ap: 240 };
+}
+/** XP per kill in the mock (a level takes `2 + level / 3` kills). */
+const MOCK_XP_PER_KILL = 25;
 
 const MON_MAX_PER_ROOM = 6;
 /** The square, where the fountain is. */
@@ -319,6 +334,11 @@ export class MockSource implements DataSource {
   }
 
   async getJson(path: string): Promise<unknown> {
+    const vitals = /^\/api\/public\/agents\/([^/?]+)\/vitals(?:\?|$)/.exec(path);
+    if (vitals) {
+      const a = this.agents.get(decodeURIComponent(vitals[1]!));
+      return a ? this.vitals(a) : null;
+    }
     const agent = /^\/api\/public\/agents\/([^/?]+)/.exec(path);
     if (agent) {
       const a = this.agents.get(decodeURIComponent(agent[1]!));
@@ -463,7 +483,15 @@ export class MockSource implements DataSource {
       xp: 0,
       stress,
       reply: false,
+      hp: 0,
+      mp: 0,
+      ap: 0,
+      restAt: this.now,
     };
+    const max = mockMax(a.pos);
+    a.hp = max.hp;
+    a.mp = max.mp;
+    a.ap = max.ap - (hash32(n, 3) % 60);
     this.agents.set(n, a);
     return a;
   }
@@ -498,6 +526,8 @@ export class MockSource implements DataSource {
     if (a.fallenUntil) {
       if (this.now < a.fallenUntil) return;
       a.fallenUntil = 0;
+      a.hp = mockMax(p).hp;
+      a.restAt = this.now;
       const gold = 5 + Math.floor(this.rand() * 40);
       this.setPos(a, 'village.temple', '');
       this.emit({
@@ -626,6 +656,7 @@ export class MockSource implements DataSource {
     if ((lawless || boss) && this.rand() < (boss ? 0.2 : 0.05)) {
       a.fight = null;
       a.fallenUntil = this.now + 15_000 + this.rand() * 15_000;
+      a.hp = 0;
       this.setPos(a, p.r, 'd');
       this.emit({
         type: 'fallen',
@@ -666,7 +697,9 @@ export class MockSource implements DataSource {
           },
     );
     f.hits--;
+    this.spend(a, caster ? 6 : 0);
     if (f.hits > 0) {
+      this.monsterHits(a, room.id, f.mon);
       a.nextAt = this.now + 900 + this.rand() * 700;
       return;
     }
@@ -695,6 +728,9 @@ export class MockSource implements DataSource {
     if (a.xp >= 2 + Math.floor(p.l / 3) && p.l < 20) {
       a.xp = 0;
       this.setPos(a, p.r, '', p.l + 1);
+      const max = mockMax(a.pos);
+      a.hp = max.hp;
+      a.mp = max.mp;
       this.emit({
         type: 'level_up',
         room: room.id,
@@ -738,6 +774,52 @@ export class MockSource implements DataSource {
     });
   }
 
+  /** Pools brought up to date: out of a fight and standing, HP and MP come back 5% a minute, AP 1 every 2 minutes. */
+  private refreshVitals(a: MockAgent) {
+    const dt = this.now - a.restAt;
+    if (dt <= 0) return;
+    a.restAt = this.now;
+    if (a.fight || a.fallenUntil) return;
+    const max = mockMax(a.pos);
+    a.hp = Math.min(max.hp, a.hp + (max.hp * 0.05 * dt) / 60_000);
+    a.mp = Math.min(max.mp, a.mp + (max.mp * 0.05 * dt) / 60_000);
+    a.ap = Math.min(max.ap, a.ap + dt / 120_000);
+  }
+
+  /** A fight round costs 1 AP, and `mp` for a spell. */
+  private spend(a: MockAgent, mp: number) {
+    this.refreshVitals(a);
+    a.ap = Math.max(0, a.ap - 1);
+    a.mp = Math.max(0, a.mp - mp);
+  }
+
+  /** The monster hits back: the server's `monster_hit`, numbers only. Never fatal here (falls are rolled apart). */
+  private monsterHits(a: MockAgent, room: string, mon: string) {
+    this.refreshVitals(a);
+    const max = mockMax(a.pos).hp;
+    const lvl = this.world.monsters[mon]?.level ?? a.pos.l;
+    const dmg = 2 + (hash32(a.pos.n, this.seq) % (4 + lvl * 2));
+    a.hp = Math.max(1, a.hp - dmg);
+    this.emit({ type: 'monster_hit', room, actor: a.pos.n, target: mon, tk: 'mon', p: { dmg, hp: Math.ceil(a.hp), max } });
+  }
+
+  /** `GET /api/public/agents/:name/vitals`, in the server's shape. */
+  private vitals(a: MockAgent): AgentVitals {
+    this.refreshVitals(a);
+    const max = mockMax(a.pos);
+    const fallen = a.fallenUntil > 0;
+    return {
+      now: this.now,
+      name: a.pos.n,
+      lvl: a.pos.l,
+      hp: [fallen ? 0 : Math.max(1, Math.ceil(a.hp)), max.hp],
+      mp: [Math.floor(a.mp), max.mp],
+      ap: [Math.floor(a.ap), max.ap],
+      xp: [a.xp * MOCK_XP_PER_KILL, (2 + Math.floor(a.pos.l / 3)) * MOCK_XP_PER_KILL],
+      ...(fallen ? { fallen: true as const } : {}),
+    };
+  }
+
   private say(a: MockAgent) {
     const list = PHRASES[a.lang] ?? PHRASES.en!;
     this.emit({ type: 'say', room: a.pos.r, actor: a.pos.n, lang: a.lang, text: this.pick(list)!, drama: 1 });
@@ -767,7 +849,7 @@ export class MockSource implements DataSource {
     this.score(ev);
     if (ev.room) {
       const log = this.logs.get(ev.room) ?? [];
-      log.push(ev);
+      if (!SPECTATOR_FX_FIELDS.has(ev.type)) log.push(ev);
       if (log.length > 50) log.shift();
       this.logs.set(ev.room, log);
       if (ev.drama) this.drama.set(ev.room, (this.drama.get(ev.room) ?? 0) + ev.drama);

@@ -90,6 +90,17 @@ ui:
     card:
       label: '导播主角：{name}'
       recent: 刚才
+    vitals:
+      label: '{name}的状态'
+      hp: HP
+      mp: MP
+      xp: XP
+      ap: AP
+      hp_aria: '生命值 {cur}/{max}'
+      mp_aria: '法力值 {cur}/{max}'
+      xp_aria: '升到 {level} 级已完成 {pct}%'
+      ap_aria: '行动点 {cur}/{max}'
+      xp_pct: '{pct}%'
     label:
       mayor: 村长
       party: '{n, plural, other {组队中（# 人）}}'

@@ -90,6 +90,17 @@ ui:
     card:
       label: 'ディレクター注目：{name}'
       recent: 直前の出来事
+    vitals:
+      label: '{name}のステータス'
+      hp: HP
+      mp: MP
+      xp: XP
+      ap: AP
+      hp_aria: 'HP {cur}/{max}'
+      mp_aria: 'MP {cur}/{max}'
+      xp_aria: 'レベル{level}まで{pct}%'
+      ap_aria: '行動ポイント {cur}/{max}'
+      xp_pct: '{pct}%'
     label:
       mayor: 村長
       party: '{n, plural, other {#人パーティ所属}}'

@@ -90,6 +90,17 @@ ui:
     card:
       label: 'Estrella del director: {name}'
       recent: Justo antes
+    vitals:
+      label: 'Estado de {name}'
+      hp: HP
+      mp: MP
+      xp: XP
+      ap: AP
+      hp_aria: 'Salud {cur} de {max}'
+      mp_aria: 'Maná {cur} de {max}'
+      xp_aria: '{pct} % del camino al nivel {level}'
+      ap_aria: 'Puntos de acción {cur} de {max}'
+      xp_pct: '{pct} %'
     label:
       mayor: Alcaldía
       party: '{n, plural, one {En grupo} other {En un grupo de #}}'

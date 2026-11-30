@@ -91,6 +91,18 @@ ui:
     card:
       label: 'Director star: {name}'
       recent: Just before
+    # The star's vitals on the card: short labels on the bars, the full reading for screen readers.
+    vitals:
+      label: 'Vitals of {name}'
+      hp: HP
+      mp: MP
+      xp: XP
+      ap: AP
+      hp_aria: 'Health {cur} of {max}'
+      mp_aria: 'Mana {cur} of {max}'
+      xp_aria: '{pct}% of the way to level {level}'
+      ap_aria: 'Action points {cur} of {max}'
+      xp_pct: '{pct}%'
     label:
       mayor: Mayor
       party: '{n, plural, one {In a party} other {In a party of #}}'

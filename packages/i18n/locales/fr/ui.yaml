@@ -90,6 +90,17 @@ ui:
     card:
       label: "Vedette du réalisateur : {name}"
       recent: "Juste avant"
+    vitals:
+      label: "État de {name}"
+      hp: HP
+      mp: MP
+      xp: XP
+      ap: AP
+      hp_aria: "Vie {cur} sur {max}"
+      mp_aria: "Mana {cur} sur {max}"
+      xp_aria: "{pct} % du chemin vers le niveau {level}"
+      ap_aria: "Points d'action {cur} sur {max}"
+      xp_pct: "{pct} %"
     label:
       mayor: "Maire"
       party: "{n, plural, one {En groupe} other {En groupe de #}}"
