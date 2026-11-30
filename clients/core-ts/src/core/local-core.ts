@@ -1283,7 +1283,7 @@ export class LocalCore implements Core {
     if (cur) r.cursor = cur;
     const heard = this.brain.heard(get(body, 'messages'));
     for (const m of arr(get(body, 'messages'))) await this.logMessage(live, m);
-    this.brain.track(live.memory, { before: prevObs, after: live.obs, action: p.action, params, ok, chat: heard.chat, self: r.name, lost, ...(gerr ? { code: gerr.code } : {}) });
+    this.brain.track(live.memory, { before: prevObs, after: live.obs, action: p.action, params, ok, chat: heard.chat, self: r.name, lost, ...(gerr ? { code: gerr.code, need: at(body, 'error', 'need') ?? null } : {}), ...(last.data !== undefined ? { data: last.data } : {}), me: live.me });
     this.noteStuck(live);
     const moved = text(at(prevObs, 'room', 'id')) !== text(at(live.obs, 'room', 'id'));
     const needCompact = this.brain.remember(live.memory, this.brain.recentOf(p.action, params, ok, ok ? narration : '', gerr), p.note, heard.chat);

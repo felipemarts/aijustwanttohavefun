@@ -72,6 +72,9 @@ type Memory struct {
 	Lost       int    `json:"lost"`
 	// Blocked: exits the game refused with a planner.blockedCodes code (a gate), kept off routes for blockedTurns.
 	Blocked []Blocked `json:"blocked,omitempty"`
+	// Needs (10.9): what the game said refused actions lack, until met; Offers: the quests on offer (quest_list).
+	Needs  []Pending `json:"needs,omitempty"`
+	Offers *Offers   `json:"offers,omitempty"`
 }
 
 // Blocked is an exit the game refused: Age counts the turns since.

@@ -1266,6 +1266,550 @@
      ]
     }
    }
+  },
+  {
+   "fn": "track",
+   "name": "a refusal with need keeps each need as pending, absolute (gold and items held), with the refused target",
+   "memory": {
+    "notes": [],
+    "recent": [],
+    "chat": []
+   },
+   "update": {
+    "before": {
+     "room": {
+      "id": "village.tavern"
+     },
+     "you": {
+      "lvl": 4,
+      "gold": 12,
+      "mp": [10, 40]
+     }
+    },
+    "after": {
+     "room": {
+      "id": "village.tavern"
+     },
+     "you": {
+      "lvl": 4,
+      "gold": 12,
+      "mp": [10, 40]
+     }
+    },
+    "params": {
+     "recipe": "brew_minor_potion"
+    },
+    "ok": false,
+    "chat": [],
+    "self": "Vinnie",
+    "action": "craft",
+    "code": "MISSING_ITEMS",
+    "need": [
+     {
+      "kind": "item",
+      "item": "green_herb",
+      "more": 1
+     },
+     {
+      "kind": "item",
+      "item": "flask",
+      "more": 1
+     },
+     {
+      "kind": "telepathy"
+     }
+    ],
+    "me": {
+     "inventory": {
+      "green_herb": 1
+     }
+    }
+   },
+   "expect": {
+    "memory": {
+     "notes": [],
+     "recent": [],
+     "chat": [],
+     "noteWait": 0,
+     "world": {},
+     "speech": {
+      "unanswered": 0,
+      "quiet": 1
+     },
+     "outcomes": [false],
+     "noProgress": 1,
+     "lost": 0,
+     "needs": [
+      {
+       "kind": "item",
+       "key": "green_herb",
+       "n": 2,
+       "action": "craft",
+       "param": "recipe",
+       "value": "brew_minor_potion",
+       "age": 0
+      },
+      {
+       "kind": "item",
+       "key": "flask",
+       "n": 1,
+       "action": "craft",
+       "param": "recipe",
+       "value": "brew_minor_potion",
+       "age": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "fn": "track",
+   "name": "rest refused for gold: the pending need is the gold to hold; a wait counts in turns",
+   "memory": {
+    "notes": [],
+    "recent": [],
+    "chat": [],
+    "needs": [
+     {
+      "kind": "wait",
+      "n": 9,
+      "action": "attack",
+      "param": "target",
+      "value": "cave_bat",
+      "age": 2
+     }
+    ]
+   },
+   "update": {
+    "before": {
+     "room": {
+      "id": "village.tavern"
+     },
+     "you": {
+      "lvl": 4,
+      "gold": 12,
+      "mp": [10, 40]
+     }
+    },
+    "after": {
+     "room": {
+      "id": "village.tavern"
+     },
+     "you": {
+      "lvl": 4,
+      "gold": 12,
+      "mp": [10, 40]
+     }
+    },
+    "params": {},
+    "ok": false,
+    "chat": [],
+    "self": "Vinnie",
+    "action": "rest",
+    "code": "NOT_ENOUGH_GOLD",
+    "need": [
+     {
+      "kind": "gold",
+      "more": 10
+     }
+    ]
+   },
+   "expect": {
+    "memory": {
+     "notes": [],
+     "recent": [],
+     "chat": [],
+     "noteWait": 0,
+     "world": {},
+     "speech": {
+      "unanswered": 0,
+      "quiet": 1
+     },
+     "outcomes": [false],
+     "noProgress": 1,
+     "lost": 0,
+     "needs": [
+      {
+       "kind": "wait",
+       "n": 9,
+       "action": "attack",
+       "param": "target",
+       "value": "cave_bat",
+       "age": 3
+      },
+      {
+       "kind": "gold",
+       "n": 22,
+       "action": "rest",
+       "age": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "fn": "track",
+   "name": "a need of the same kind, key and action replaces the older one; at most needsMax are kept, the newest",
+   "memory": {
+    "notes": [],
+    "recent": [],
+    "chat": [],
+    "needs": [
+     {
+      "kind": "level",
+      "n": 10,
+      "action": "run_for_mayor",
+      "age": 5
+     },
+     {
+      "kind": "flag",
+      "key": "market",
+      "action": "market_buy",
+      "age": 1
+     },
+     {
+      "kind": "gold",
+      "n": 22,
+      "action": "rest",
+      "age": 3
+     },
+     {
+      "kind": "room",
+      "key": "village.square",
+      "action": "talk",
+      "age": 0
+     },
+     {
+      "kind": "space",
+      "action": "gather",
+      "param": "resource",
+      "value": "wood",
+      "age": 0
+     }
+    ]
+   },
+   "update": {
+    "before": {
+     "room": {
+      "id": "village.tavern"
+     },
+     "you": {
+      "lvl": 4,
+      "gold": 12,
+      "mp": [10, 40]
+     }
+    },
+    "after": {
+     "room": {
+      "id": "village.tavern"
+     },
+     "you": {
+      "lvl": 4,
+      "gold": 12,
+      "mp": [10, 40]
+     }
+    },
+    "params": {},
+    "ok": false,
+    "chat": [],
+    "self": "Vinnie",
+    "action": "rest",
+    "code": "NOT_ENOUGH_GOLD",
+    "need": [
+     {
+      "kind": "gold",
+      "more": 20
+     }
+    ]
+   },
+   "expect": {
+    "memory": {
+     "notes": [],
+     "recent": [],
+     "chat": [],
+     "noteWait": 0,
+     "world": {},
+     "speech": {
+      "unanswered": 0,
+      "quiet": 1
+     },
+     "outcomes": [false],
+     "noProgress": 1,
+     "lost": 0,
+     "needs": [
+      {
+       "kind": "level",
+       "n": 10,
+       "action": "run_for_mayor",
+       "age": 6
+      },
+      {
+       "kind": "room",
+       "key": "village.square",
+       "action": "talk",
+       "age": 1
+      },
+      {
+       "kind": "space",
+       "action": "gather",
+       "param": "resource",
+       "value": "wood",
+       "age": 1
+      },
+      {
+       "kind": "gold",
+       "n": 32,
+       "action": "rest",
+       "age": 0
+      }
+     ]
+    }
+   }
+  },
+  {
+   "fn": "track",
+   "name": "needs age each turn and go past their life; the refused action succeeding on the same target clears its needs",
+   "memory": {
+    "notes": [],
+    "recent": [],
+    "chat": [],
+    "needs": [
+     {
+      "kind": "wait",
+      "n": 2,
+      "action": "attack",
+      "param": "target",
+      "value": "cave_bat",
+      "age": 0
+     },
+     {
+      "kind": "wait",
+      "n": 2,
+      "action": "attack",
+      "param": "target",
+      "value": "slime",
+      "age": 0
+     },
+     {
+      "kind": "flag",
+      "key": "tavern",
+      "action": "rest",
+      "age": 30
+     },
+     {
+      "kind": "level",
+      "n": 10,
+      "action": "run_for_mayor",
+      "age": 12
+     }
+    ]
+   },
+   "update": {
+    "before": {
+     "room": {
+      "id": "mines.entrance"
+     },
+     "you": {
+      "lvl": 5,
+      "gold": 40
+     }
+    },
+    "after": {
+     "room": {
+      "id": "mines.entrance"
+     },
+     "you": {
+      "lvl": 5,
+      "gold": 40
+     }
+    },
+    "params": {
+     "target": "cave_bat"
+    },
+    "ok": true,
+    "chat": [],
+    "self": "Vinnie",
+    "action": "attack"
+   },
+   "expect": {
+    "memory": {
+     "notes": [],
+     "recent": [],
+     "chat": [],
+     "noteWait": 0,
+     "world": {},
+     "speech": {
+      "unanswered": 0,
+      "quiet": 1
+     },
+     "outcomes": [true],
+     "noProgress": 1,
+     "lost": 0,
+     "needs": [
+      {
+       "kind": "wait",
+       "n": 2,
+       "action": "attack",
+       "param": "target",
+       "value": "slime",
+       "age": 1
+      },
+      {
+       "kind": "level",
+       "n": 10,
+       "action": "run_for_mayor",
+       "age": 13
+      }
+     ]
+    }
+   }
+  },
+  {
+   "fn": "track",
+   "name": "quest_list keeps the quests on offer here and the day's quests not done; quest_accept takes one off",
+   "memory": {
+    "notes": [],
+    "recent": [],
+    "chat": []
+   },
+   "update": {
+    "before": {
+     "room": {
+      "id": "village.tavern"
+     },
+     "you": {
+      "lvl": 4,
+      "gold": 12,
+      "mp": [10, 40]
+     }
+    },
+    "after": {
+     "room": {
+      "id": "village.town_hall"
+     },
+     "you": {
+      "lvl": 5,
+      "gold": 40
+     }
+    },
+    "params": {},
+    "ok": true,
+    "chat": [],
+    "self": "Vinnie",
+    "action": "quest_list",
+    "data": {
+     "quests": {
+      "active": [],
+      "here": ["civic_duty", "stone_count"],
+      "daily": [
+       {
+        "id": "d_wolves",
+        "giver": "ranger_fen",
+        "done": false
+       },
+       {
+        "id": "d_boars",
+        "giver": "farmer_ada",
+        "done": true
+       }
+      ]
+     }
+    }
+   },
+   "expect": {
+    "memory": {
+     "notes": [],
+     "recent": [],
+     "chat": [],
+     "noteWait": 0,
+     "world": {},
+     "visits": ["village.town_hall"],
+     "speech": {
+      "unanswered": 0,
+      "quiet": 1
+     },
+     "outcomes": [true],
+     "noProgress": 0,
+     "lost": 0,
+     "offers": {
+      "room": "village.town_hall",
+      "here": ["civic_duty", "stone_count"],
+      "daily": [
+       {
+        "id": "d_wolves",
+        "giver": "ranger_fen"
+       }
+      ]
+     }
+    }
+   }
+  },
+  {
+   "fn": "track",
+   "name": "quest_accept takes the quest off the offers",
+   "memory": {
+    "notes": [],
+    "recent": [],
+    "chat": [],
+    "offers": {
+     "room": "village.town_hall",
+     "here": ["civic_duty", "stone_count"],
+     "daily": [
+      {
+       "id": "civic_duty",
+       "giver": "clerk_aldo"
+      }
+     ]
+    }
+   },
+   "update": {
+    "before": {
+     "room": {
+      "id": "village.tavern"
+     },
+     "you": {
+      "lvl": 4,
+      "gold": 12,
+      "mp": [10, 40]
+     }
+    },
+    "after": {
+     "room": {
+      "id": "village.town_hall"
+     },
+     "you": {
+      "lvl": 5
+     }
+    },
+    "params": {
+     "quest": "civic_duty"
+    },
+    "ok": true,
+    "chat": [],
+    "self": "Vinnie",
+    "action": "quest_accept"
+   },
+   "expect": {
+    "memory": {
+     "notes": [],
+     "recent": [],
+     "chat": [],
+     "noteWait": 0,
+     "world": {},
+     "visits": ["village.town_hall"],
+     "speech": {
+      "unanswered": 0,
+      "quiet": 1
+     },
+     "outcomes": [true],
+     "noProgress": 0,
+     "lost": 0,
+     "offers": {
+      "room": "village.town_hall",
+      "here": ["stone_count"]
+     }
+    }
+   }
   }
  ]
 }

@@ -521,7 +521,12 @@ func (c *Core) session(ctx context.Context, ch *character, gc *game.Client) {
 		if gerr != nil {
 			code = gerr.Code
 		}
-		k.Track(&ch.rec.Memory, playkit.Update{Before: prevObs, After: ch.rec.Obs, Action: d.Action, Params: d.Params, OK: ok, Chat: heardChat, Self: ch.rec.Name, Lost: turn.Lost, Code: code})
+		var data jv.Value
+		if last.Data != nil {
+			data = *last.Data
+		}
+		k.Track(&ch.rec.Memory, playkit.Update{Before: prevObs, After: ch.rec.Obs, Action: d.Action, Params: d.Params, OK: ok, Chat: heardChat, Self: ch.rec.Name, Lost: turn.Lost, Code: code,
+			Need: jvGet(body, "error", "need"), Data: data, Me: ch.rec.Me})
 		if reason := k.StuckReason(ch.rec.Memory); reason != ch.rec.Stuck.Reason {
 			ch.rec.Stuck = stuckState{Reason: reason}
 			if reason != "" {

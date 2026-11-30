@@ -167,6 +167,9 @@ describe.skipIf(!sameVersion)('playkit golden vectors', () => {
           self: text(get(u, 'self')),
           lost: get(u, 'lost') === true,
           code: text(get(u, 'code')),
+          need: get(u, 'need') ?? null,
+          data: get(u, 'data') ?? null,
+          me: get(u, 'me') ?? null,
         });
         check(c, obj(['memory', memoryTo(m)]), label);
         break;

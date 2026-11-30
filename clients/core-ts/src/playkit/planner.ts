@@ -8,7 +8,7 @@ import type { Kit } from './kit.ts';
 import { away, str, strList } from './read.ts';
 import { findOne, signature, source, type Menu, type MenuAction } from './schema.ts';
 import { joinList, lower, plain, quoted, trimSpace, words } from './text.ts';
-import type { Decision, MapRoom, Memory, TurnInput, Update, World, WorldMap } from './types.ts';
+import type { Daily, Decision, MapRoom, Memory, Offers, Pending, TurnInput, Update, World, WorldMap } from './types.ts';
 
 const roomOf = (obsv: JV): JV | undefined => get(obsv, 'room');
 
@@ -246,6 +246,7 @@ class Planner {
 
   /** Adds an option unless the menu is full or the same action with the same params is already there. */
   add(o: MenuAction | null | undefined): boolean {
+    o = o ? this.unblocked(o) : null;
     if (!o || this.opts.length >= this.limit) return false;
     const w = write(o.params);
     if (this.opts.some((x) => x.name === o.name && write(x.params) === w)) return false;
@@ -296,14 +297,7 @@ class Planner {
     const me = this.me;
     const n = this.nav;
     const told = (id: string) => this.input.memory.told.find((t) => t.quest === id)?.text ?? '';
-    const explore = (why: string): Next => {
-      const f = n.frontier();
-      if (!f) {
-        this.lost = true;
-        return { option: null, text: `${why}; nowhere new to explore nearby` };
-      }
-      return { option: this.moveTo(f.dirs, 'next step'), text: `${why}: explore toward ${f.room}${way(f.dirs)}` };
-    };
+    const explore = (why: string): Next => this.explore(why);
     const q = get(obs, 'quest');
     if (isObj(q)) {
       const room = str(q, 'room');
@@ -475,7 +469,7 @@ class Planner {
   stay(what: string, tag: string): Next {
     const fair = source(this.kit, 'fair_monsters', this.obs, this.me) ?? [];
     if (fair.length > 0) {
-      const o = this.fix('attack', [['target', fair]], `next step: fight here (for ${what})`);
+      const o = this.unblocked(this.fix('attack', [['target', fair]], `next step: fight here (for ${what})`));
       if (o) return { option: o, text: `you are where the quest sends you: fight here for ${what}${tag}` };
     }
     return { option: this.fix(this.kit.config.planner.fallback, [], `next step: wait here for ${what} to come back`), text: `you are where the quest sends you: wait here, ${what} comes back soon${tag}` };
@@ -729,6 +723,260 @@ class Planner {
     }
     return best;
   }
+
+  // ── Needs and goals (README 10.9) ────────────────────────────────────────────────────────────────────────────────
+
+  /**
+   * What the pending need asks for is there now. A wait, a party and a quest to finish are never met: they last their
+   * life or until the action succeeds.
+   */
+  met(n: Pending): boolean {
+    const you = get(this.obs, 'you');
+    const room = roomOf(this.obs);
+    switch (n.kind) {
+      case 'gold':
+        return num(get(you, 'gold')) >= n.n;
+      case 'mp':
+        return pair(you, 'mp')[0] >= n.n;
+      case 'item':
+        return num(get(get(this.me, 'inventory'), n.key)) >= n.n;
+      case 'level':
+        return num(get(you, 'lvl')) >= n.n;
+      case 'flag':
+        return this.roomHas(n.key);
+      case 'room':
+        return this.nav.here === n.key;
+      case 'station':
+        return strList(get(room, 'stations')).includes(n.key);
+      case 'monster':
+        return inRoom(this.obs, 'monsters', n.key);
+      case 'resource':
+        return num(get(get(room, 'resources'), n.key)) > 0;
+      case 'quest_active':
+        return arr(get(this.me, 'quests')).some((q) => str(q, 'id') === n.key);
+      case 'out_of_combat':
+        return str(you, 'in_combat') === '';
+      case 'space': {
+        const b = pair(you, 'bag');
+        return b[1] > 0 && b[0] < b[1];
+      }
+    }
+    return false;
+  }
+
+  /** An action the game refused for a need that is not met yet, for every target (no main param). */
+  waiting(action: string): boolean {
+    return this.input.memory.needs.some((n) => n.action === action && n.value === '' && !this.met(n));
+  }
+
+  /**
+   * Drops from an option what waits on an unmet need: the refused target from its main param's enum, or the whole
+   * option when the action has no main param, the param has no enum, or nothing is left.
+   */
+  unblocked(o: MenuAction | null): MenuAction | null {
+    if (!o) return null;
+    for (const n of this.input.memory.needs) {
+      if (n.action !== o.name || this.met(n)) continue;
+      if (n.value === '') return null;
+      const props = get(o.params, 'properties');
+      const node = get(props, n.param);
+      if (!has(props, n.param) || !has(node, 'enum')) return null;
+      const en = arr(get(node, 'enum'));
+      const vals = en.filter((e) => text(e) !== n.value);
+      if (vals.length === 0) return null;
+      if (vals.length < en.length) {
+        const params: JV = clone(o.params);
+        (get(get(params, 'properties'), n.param) as JObj).set('enum', vals);
+        o = { ...o, params, signatures: [signature(o.name, params)] };
+      }
+    }
+    return o;
+  }
+
+  /** The unmet need that keeps a step's option off the menu, if any. */
+  blocker(o: MenuAction | null): Pending | null {
+    if (!o || this.unblocked(o)) return null;
+    const needs = this.input.memory.needs;
+    for (let i = needs.length - 1; i >= 0; i--) if (needs[i]!.action === o.name && !this.met(needs[i]!)) return needs[i]!;
+    return null;
+  }
+
+  /**
+   * The step toward a pending need: once it is met, the refused action again (on the same target); else the generic
+   * way to meet it. No text when there is nothing to do about it here.
+   */
+  resolve(n: Pending): Next {
+    const why = ` (${n.action} needs it).`;
+    if (n.kind !== 'wait' && this.met(n)) {
+      const o = this.fix(n.action, n.value !== '' ? [[n.param, [n.value]]] : [], `next step: ${n.action} now, you have what it needed`);
+      if (!o) return { option: null, text: '' };
+      return { option: o, text: `${n.action} again: you have what it needed now.` };
+    }
+    const you = get(this.obs, 'you');
+    switch (n.kind) {
+      case 'gold':
+        return this.hunt(`earn ${formatNumber(n.n - num(get(you, 'gold')))} more gold${why}`);
+      case 'level':
+        return this.hunt(`reach level ${formatNumber(n.n)}${why}`);
+      case 'mp':
+        return this.stay('your MP', why);
+      case 'item':
+      case 'resource':
+        return this.obtain(n.key, why);
+      case 'flag':
+        return this.goToFlag(n.key, why);
+      case 'station': {
+        const room = this.nearest((r) => r.stations.includes(n.key));
+        if (room !== '') return this.goTowards(room, `, a ${n.key} station${why}`);
+        break;
+      }
+      case 'room':
+        return this.goTowards(n.key, why);
+      case 'monster': {
+        const room = this.input.memory.world.monsters.get(n.key);
+        if (room !== undefined && room !== this.nav.here) {
+          const g = this.goTowards(room, `, where ${n.key} lives${why}`);
+          if (g.option) return g;
+        }
+        return this.explore(`find ${n.key}${why}`);
+      }
+      case 'wait':
+        return this.stay(n.value || n.action, ` (${n.action} again once it is back).`);
+      case 'party': {
+        const others = this.others();
+        if (others.length > 0) {
+          const o = this.fix('party_invite', [['agent', others]], 'next step: invite someone here to your party');
+          if (o) return { option: o, text: `party_invite someone here${why}` };
+        }
+        return this.meet('party_invite someone', why);
+      }
+      case 'quest_active': {
+        const o = this.fix('quest_accept', [['quest', [n.key]]], `next step: accept ${n.key}`);
+        if (o) return { option: o, text: `quest_accept ${n.key}${why}` };
+        break;
+      }
+      case 'space': {
+        const shops = source(this.kit, 'shops', this.obs, this.me) ?? [];
+        if (shops.length > 0) {
+          const o = this.fix('shop_sell', [['npc', shops]], 'next step: sell something to free a bag slot');
+          if (o) return { option: o, text: `shop_sell something to free a bag slot${why}` };
+        }
+        return { option: null, text: `free a bag slot: sell, use or drop something${why}` };
+      }
+    }
+    return { option: null, text: '' };
+  }
+
+  /** The newest pending need the planner can do something about. */
+  topNeed(): Next {
+    const needs = this.input.memory.needs;
+    for (let i = needs.length - 1; i >= 0; i--) {
+      const r = this.resolve(needs[i]!);
+      if (r.text !== '') return r;
+    }
+    return { option: null, text: '' };
+  }
+
+  /** Fight a fair monster here, else go to the nearest room with monsters of the level, else explore. */
+  hunt(t: string): Next {
+    const fair = source(this.kit, 'fair_monsters', this.obs, this.me) ?? [];
+    if (fair.length > 0) {
+      const o = this.fix('attack', [['target', fair]], 'next step: fight here (XP and gold)');
+      if (o) return { option: o, text: `${t} Fight here.` };
+    }
+    const room = this.nav.nearestHunt();
+    if (room !== '' && room !== this.nav.here) {
+      const g = this.goTowards(room, ', where monsters of your level are');
+      if (g.option) return { option: g.option, text: `${t} ${g.text}.` };
+    }
+    return this.explore(t);
+  }
+
+  /** Get an item: GET /me craft.sources says where (buy, gather, loot), the nearest first; else gather it here; else explore. */
+  obtain(item: string, why: string): Next {
+    for (const w of arr(get(get(get(this.me, 'craft'), 'sources'), item))) {
+      const room = str(w, 'room');
+      const how = str(w, 'how');
+      if (room !== this.nav.here) {
+        const g = this.goTowards(room, `, then ${how} ${item}${why}`);
+        if (g.option) return g;
+        continue;
+      }
+      if (how === 'buy') {
+        const o = this.fix(
+          'shop_buy',
+          [
+            ['npc', [str(w, 'npc')]],
+            ['item', [item]],
+          ],
+          `next step: buy ${item}`,
+        );
+        if (o) return { option: o, text: `shop_buy ${item}${why}` };
+      } else if (how === 'gather') {
+        const o = this.fix('gather', [['resource', [item]]], `next step: gather ${item}`);
+        if (o) return { option: o, text: `gather ${item}${why}` };
+      } else if (how === 'drop') {
+        const monster = str(w, 'monster');
+        const o = this.fix('attack', [['target', [monster]]], `next step: fight ${monster} (it drops ${item})`);
+        if (o) return { option: o, text: `attack ${monster} for its ${item}${why}` };
+      }
+      return this.stay(item, why);
+    }
+    const o = this.fix('gather', [['resource', [item]]], `next step: gather ${item}`);
+    if (o) return { option: o, text: `gather ${item}${why}` };
+    return this.explore(`find ${item}${why}`);
+  }
+
+  /** Go to the nearest room with a public flag (nothing when it is here or unreachable). */
+  goToFlag(flag: string, why: string): Next {
+    const room = this.nearestFlag(flag);
+    if (room === '' || room === this.nav.here) return { option: null, text: '' };
+    return this.goTowards(room, why);
+  }
+
+  /** The way to the nearest room never visited; lost when there is none. */
+  explore(why: string): Next {
+    const f = this.nav.frontier();
+    if (!f) {
+      this.lost = true;
+      return { option: null, text: `${why}; nowhere new to explore nearby` };
+    }
+    return { option: this.moveTo(f.dirs, 'next step'), text: `${why}: explore toward ${f.room}${way(f.dirs)}` };
+  }
+
+  /**
+   * The menu when no quest has a step to do (README 10.9): the quests on offer here, the day's quests elsewhere, the
+   * legal planner.goals actions, a village project, crafting, hunting and exploring, one option each. The model picks
+   * as its persona would. Returns the next-step text.
+   */
+  goals(): string {
+    const of = this.input.memory.offers;
+    if (of && of.room === this.nav.here && of.here.length > 0) this.add(this.fix('quest_accept', [['quest', of.here]], 'goal: take on a quest offered here'));
+    for (const g of this.kit.config.planner.goals) this.add(labelled(findOne(this.base, g.action), g.label));
+    const ids = this.projectsHere();
+    if (ids.length > 0) this.add(labelled(this.tokenContribution(ids) ?? undefined, 'goal: help build a village project'));
+    for (const d of of?.daily ?? []) {
+      const room = this.input.memory.world.npcs.get(d.giver);
+      if (room === undefined || room === this.nav.here) continue;
+      const dirs = this.nav.route(room);
+      if (dirs) {
+        this.add(this.moveTo(dirs, `goal: take the daily quest ${d.id} from ${d.giver} at ${room}${way(dirs)}`));
+        break;
+      }
+    }
+    const c = this.craft('', '');
+    if (c.option) this.add({ ...c.option, label: `goal: craft (${c.option.label ?? ''})` });
+    const h = this.hunt('hunt');
+    if (h.option && !this.has(h.option.name)) this.add({ ...h.option, label: 'goal: hunt for XP and gold' });
+    const f = this.nav.frontier();
+    if (f && !this.has('move')) this.add(this.moveTo(f.dirs, `goal: explore toward ${f.room}${way(f.dirs)}`));
+    if (this.opts.length === 0) {
+      this.lost = true;
+      return 'no quest step and nothing new nearby';
+    }
+    this.lost = false;
+    return 'no quest to follow: choose a goal of your own, as your persona would, and keep at it.';
+  }
 }
 
 /** The action and its target param for each social quest step. */
@@ -797,7 +1045,7 @@ export function buildPlan(kit: Kit, base: Menu, input: TurnInput): Plan {
     p.add(p.fix('rest', [], 'recover HP and MP for a little gold'));
     p.add(p.fix('use', [['item', heal]], 'heal'));
     let t = '';
-    if (!p.has('rest')) {
+    if (!p.has('rest') && !p.waiting('rest')) {
       const room = p.restRoom();
       if (room !== '') {
         const dirs = p.nav.route(room);
@@ -822,6 +1070,18 @@ export function buildPlan(kit: Kit, base: Menu, input: TurnInput): Plan {
     if (p.add(labelled(findOne(base, 'say'), `you have been quiet: say something to ${p.names()} in ${lang}, ${p.voice()} (name who you talk to)`))) talkFirst = `say something to ${p.names()} first; then `;
   }
   let { option, text: nextText } = p.next();
+  const blocker = p.blocker(option);
+  if (blocker) {
+    // The step's action waits on a need the game named: work toward it instead.
+    ({ option, text: nextText } = p.resolve(blocker));
+  } else if (p.idle && !owner) {
+    const t = p.topNeed();
+    if (t.text !== '') {
+      ({ option, text: nextText } = t);
+      p.idle = false;
+      p.lost = false;
+    }
+  }
   if (owner && p.idle) {
     // No quest step: the owner's wish is the plan. Exploring stays an option, not "next step": a small model follows
     // the next step over the wish.
@@ -829,11 +1089,20 @@ export function buildPlan(kit: Kit, base: Menu, input: TurnInput): Plan {
     p.lost = false;
     nextText = 'no quest step to do here: do what your owner asks.';
   }
+  // No quest step and no need: goals of its own (exploring becomes one of them, not the next step).
+  const goals = p.idle && !owner;
+  if (goals) option = null;
   const hasNext = p.add(option);
-  if (talkFirst !== '' && nextText !== '') nextText = talkFirst + nextText;
   for (const a of pl.safeAccepts) if (p.add(findOne(base, a))) break;
   // A trade offered to the character: on the menu, not taken for it (it may be a bad deal); the prompt shows its terms.
   p.add(labelled(findOne(base, 'trade_accept'), 'accept a trade offered to you (its terms are under "Waiting for your answer")'));
+  if (goals) {
+    // One slot stays free for talking.
+    p.limit--;
+    nextText = p.goals();
+    p.limit++;
+  }
+  if (talkFirst !== '' && nextText !== '') nextText = talkFirst + nextText;
   // With a concrete next step on the menu, no fight for XP and no exploring next to it: small models take the detour.
   const fair = source(kit, 'fair_monsters', obs, me) ?? [];
   if (fair.length > 0 && !p.has('attack') && !hasNext) p.add(p.fix('attack', [['target', fair]], 'fight for XP'));
@@ -915,6 +1184,7 @@ export function track(kit: Kit, m: Memory, u: Update): void {
     const kept = m.blocked.map((b) => ({ ...b, age: b.age + 1 })).filter((b) => b.age <= pl.blockedTurns && !(u.action === 'move' && b.room === from && b.dir === dir));
     if (u.action === 'move' && !u.ok && from !== '' && dir !== '' && pl.blockedCodes.includes(u.code ?? '')) kept.push({ room: from, dir, age: 0 });
     m.blocked = kept;
+    trackNeeds(kit, m, u);
   }
   m.speech = { ...m.speech, quiet: m.speech.quiet + 1 };
   if (m.addressed) {
@@ -932,6 +1202,113 @@ export function track(kit: Kit, m: Memory, u: Update): void {
     m.speech = { ...m.speech, unanswered: 0 };
     const direct = c.kind === 'whisper' || c.kind === 'party_say';
     if (direct || (self !== '' && lower(c.text).includes(self))) m.addressed = { from: c.from, kind: c.kind, text: c.text, age: 0 };
+  }
+}
+
+// ── Needs (README 10.9) ────────────────────────────────────────────────────────────────────────────────────────────
+
+/** A [current, max] pair of `you` ([0, 0] when absent). */
+function pair(you: JV | undefined, key: string): [number, number] {
+  const g = arr(get(you, key));
+  return g.length === 2 ? [num(g[0]), num(g[1])] : [0, 0];
+}
+
+/** The field of a `need` that names what is lacking, per kind. */
+const NEED_KEY: Record<string, string> = { item: 'item', flag: 'flag', room: 'room', station: 'station', monster: 'monster', resource: 'item', quest_done: 'quest', quest_active: 'quest' };
+
+/** One entry of a refusal's `need` as a pending need (null for a kind the playkit does not know). */
+function pendingOf(kit: Kit, need: JV, u: Update): Pending | null {
+  const pl = kit.config.planner;
+  const kind = str(need, 'kind');
+  const n: Pending = { kind, key: '', n: 0, action: u.action, param: '', value: '', age: 0 };
+  const param = Object.prototype.hasOwnProperty.call(pl.needParams, u.action) ? pl.needParams[u.action]! : '';
+  if (param !== '') {
+    n.param = param;
+    n.value = str(u.params, param);
+  }
+  const you = get(u.after, 'you');
+  const more = num(get(need, 'more'));
+  switch (kind) {
+    case 'gold':
+      n.n = num(get(you, 'gold')) + more;
+      break;
+    case 'mp':
+      n.n = pair(you, 'mp')[0] + more;
+      break;
+    case 'item':
+      n.key = str(need, 'item');
+      n.n = num(get(get(u.me, 'inventory'), n.key)) + more;
+      break;
+    case 'level':
+      n.n = num(get(need, 'level'));
+      break;
+    case 'party':
+      n.n = num(get(need, 'size'));
+      break;
+    case 'wait':
+      n.n = Math.max(1, Math.ceil(num(get(need, 'seconds')) / pl.waitTurnSeconds));
+      break;
+    case 'flag':
+    case 'room':
+    case 'station':
+    case 'monster':
+    case 'resource':
+    case 'quest_done':
+    case 'quest_active':
+      n.key = str(need, NEED_KEY[kind]!);
+      break;
+    case 'out_of_combat':
+    case 'space':
+      break;
+    default:
+      return null;
+  }
+  return n;
+}
+
+/** How many turns a pending need is kept: a wait its own turns, gold and levels (long aims) goalTurns, the rest needTurns. */
+function life(kit: Kit, n: Pending): number {
+  if (n.kind === 'wait') return Math.trunc(n.n);
+  return n.kind === 'gold' || n.kind === 'level' ? kit.config.planner.goalTurns : kit.config.planner.needTurns;
+}
+
+/**
+ * README 10.9: each pending need ages a turn and is dropped past its life or when its action succeeds (on the same
+ * target); a refusal adds its needs, replacing one of the same kind, key and action; over planner.needsMax the oldest
+ * short need is dropped. Also the quests on offer from quest_list.
+ */
+function trackNeeds(kit: Kit, m: Memory, u: Update): void {
+  const pl = kit.config.planner;
+  let kept: Pending[] = [];
+  for (const old of m.needs) {
+    const n = { ...old, age: old.age + 1 };
+    const done = u.ok && u.action === n.action && (n.param === '' || str(u.params, n.param) === n.value);
+    if (n.age <= life(kit, n) && !done) kept.push(n);
+  }
+  if (!u.ok) {
+    for (const x of arr(u.need)) {
+      const n = pendingOf(kit, x, u);
+      if (!n) continue;
+      kept = [...kept.filter((o) => !(o.kind === n.kind && o.key === n.key && o.action === n.action)), n];
+    }
+  }
+  // Over needsMax, the oldest short need goes first: gold and levels are long aims.
+  while (kept.length > pl.needsMax) {
+    const i = kept.findIndex((n) => life(kit, n) < pl.goalTurns);
+    kept.splice(i < 0 ? 0 : i, 1);
+  }
+  m.needs = kept;
+  if (!u.ok) return;
+  if (u.action === 'quest_list') {
+    const qs = get(u.data, 'quests');
+    const daily: Daily[] = arr(get(qs, 'daily'))
+      .filter((d) => !isTrue(get(d, 'done')))
+      .map((d) => ({ id: str(d, 'id'), giver: str(d, 'giver') }));
+    const offers: Offers = { room: str(roomOf(u.after), 'id'), here: strList(get(qs, 'here')), daily };
+    m.offers = offers;
+  } else if (u.action === 'quest_accept' && m.offers) {
+    const id = str(u.params, 'quest');
+    m.offers = { ...m.offers, here: m.offers.here.filter((q) => q !== id), daily: m.offers.daily.filter((d) => d.id !== id) };
   }
 }
 

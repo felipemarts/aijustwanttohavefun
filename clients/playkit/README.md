@@ -539,7 +539,8 @@ listed param sets `{"type":"string","enum":values}` after intersecting the value
 it has one (keeping the requested order; an empty result, or a param L's entry lacks: no option). When L's params
 are `{"anyOf":[forms]}` (cast without PvP, 3.2.4), the first form whose `skill` enum contains one of the requested
 skills is used. Options are added in order; an option equal to one already added (same action, same `write(params)`)
-is skipped; at most `planner.menuSize` (6), or `planner.ownerMenuSize` (10) when the owner's command is not empty.
+is skipped, and so is what waits on an unmet need (10.9); at most `planner.menuSize` (6), or
+`planner.ownerMenuSize` (10) when the owner's command is not empty.
 Each option is one prompt line (4.1) followed by ` - <label>`; an option with a chat line is followed by `<chat>`,
 that line, `</chat>`.
 
@@ -556,14 +557,17 @@ With `frac` = `you.hp[0] / you.hp[1]` (1 when unknown), `fight` = `text(you.in_c
    unlocked and affordable (mp <= you.mp[0]); target:[fight]}` ("use a skill on <fight>"); when frac < `potionBelow`
    0.6 `use{item: heal}` ("heal"); `flee` ("escape this fight"). Next: `finish the fight with <fight>.`
 4. **recover** (frac < `recoverBelow` 0.5): the reply option (10.3) if any; `rest` ("recover HP and MP for a little
-   gold"); `use{item: heal}` ("heal"); and, when there is no `rest`, `move` toward the nearest room whose map flags
+   gold"); `use{item: heal}` ("heal"); and, when there is no `rest` and `rest` does not wait on an unmet need, `move` toward the nearest room whose map flags
    contain `restFlag` (`tavern`; nearest by route length, map order on a tie; the current room counts as reached),
    label `recover: go to <room>`. With no option, or only the reply: `end = recover`. Next:
    `your HP is low: recover before anything else.` + (` Go rest at <room>` + way + `.` when that move is offered).
 5. **normal**, options in this order:
    1. the reply option (10.3); else, when speech is allowed (10.3) and `speech.quiet` >= `speech.promptAfter`, `say`
       ("you have been quiet: say something to <names here> in <language_name> (name who you talk to)");
-   2. the next step (10.5), when it is a concrete option;
+   2. the next step (10.5), when it is a concrete option. When that option waits on an unmet need, the step toward
+      the need replaces it (`resolve`, 10.9); when there is no quest step, the newest need with something to do
+      (`topNeed`); with neither (and no owner command), **goals** mode: the next step is not offered (exploring
+      becomes a goal) and goals are added after item 3, one slot short of the menu size (10.9);
    3. the first of `planner.safeAccepts` (`party_accept`, `friend_accept`) on L; then `trade_accept` when it is on
       L ("accept a trade offered to you (its terms are under "Waiting for your answer")"): offered, never taken for
       the character, since a trade can be a bad deal;
@@ -623,6 +627,7 @@ observations and `code` the game's error code of a refused action:
    `planner.blockedCodes` (`NOT_AVAILABLE_HERE`: a gate, such as a bridge still to be built), `{room:
    before.room.id, dir: params.dir, age: 0}` is appended. Gates are not on the public map, so the character learns
    them by bumping into them once.
+7. For an action other than `look`: the needs and offers upkeep of 10.9 (`trackNeeds`).
 
 ### 10.5 Navigation and the next step
 
@@ -773,6 +778,61 @@ v1 is the state of this folder before `version` 2.0.0 (it already had `alwaysOff
 - Vectors: new `planner.json` and `map.json`; `memory.json` adds `track` cases; `decisions.json` adds the
   similarity and opener cases; every case of `prompts.json` changed (curated menus, the voice lines).
 - New: `bench/situations.json` and section 11.
+- Later (10.9): `planner` gains `needParams`, `needTurns`, `goalTurns`, `needsMax`, `waitTurnSeconds` and `goals`;
+  memory gains `needs` and `offers`; track input gains `need`, `data` and `me`; options waiting on an unmet need are
+  left out; a step waiting on a need is replaced by the step toward it; with no quest step, goals mode replaces
+  exploring as the next step (the fallback then ends the menu).
+
+### 10.9 Needs and goals
+
+A refusal the character can make good carries `error.need` (skill docs): a list of `{kind, ...}`. The playkit keeps
+them, keeps the refused action off the menu until they are met, and meets them with a few generic ways, whatever
+quest or wish led there. With no quest step, the menu holds goals; what the game refuses on the way to one becomes a
+need in turn. Track input gains `need` (the refusal's `error.need`), `data` (the response's `data` when applied) and
+`me` (GET /me as last read).
+
+- **Pending** (`memory.needs`): `{kind, key?, n?, action, param?, value?, age}`. `param` is
+  `planner.needParams[action]` and `value` `text(params[param])` (absent when the action has none). Per kind:
+  `gold` n = `after.you.gold` + more; `mp` n = `after.you.mp[0]` + more; `item` key = item, n = `me.inventory[key]`
+  + more; `level` n = level; `party` n = size; `wait` n = max(1, ceil(seconds / `planner.waitTurnSeconds`)) turns;
+  `flag`, `room`, `station`, `monster` key = that field; `resource` key = item; `quest_done`, `quest_active` key =
+  quest; `out_of_combat`, `space` nothing more; any other kind is ignored.
+- **Life**: a wait `n` turns; gold and levels `planner.goalTurns` (400); the rest `planner.needTurns` (30).
+- **trackNeeds** (10.4 step 7): every need ages by 1 and is dropped when its age exceeds its life, or when the action
+  is `ok`, equals the need's action and (no `param`, or `text(params[param])` = `value`). On a refusal, each need of
+  `need` in order replaces the kept one with the same kind, key and action (removed, the new one appended). While more
+  than `planner.needsMax` (4) are kept, the first one whose life is under `goalTurns` is dropped (else the first).
+  Then, when `ok`: `quest_list` sets `offers` = `{room: after.room.id, here: data.quests.here, daily: data.quests.daily
+  entries without done: true as {id, giver}}`; `quest_accept` removes `params.quest` from `offers.here` and
+  `offers.daily`.
+- **Met**: gold `you.gold` >= n; mp `you.mp[0]` >= n; item `me.inventory[key]` >= n; level `you.lvl` >= n; flag the
+  room's flags hold key; room the current room is key; station the room's `stations` hold key; monster the room lists
+  it; resource the room's `resources[key]` > 0; quest_active `me.quests` holds key; out_of_combat no `in_combat`;
+  space `you.bag[0]` < `you.bag[1]`. A wait, a party and a quest to finish are never met.
+- **Unblocked** (in `add`): for each unmet need of the option's action: without `value` the option is dropped; else
+  `value` leaves the enum of `param` (the option is dropped when the param has no enum or nothing is left).
+  `waiting(action)`: an unmet need of that action without `value`.
+- **Resolve** a need (why = ` (<action> needs it).`): met (not a wait): `fix(action, [[param, [value]]])` ("next step:
+  <action> now, you have what it needed"), text `<action> again: you have what it needed now.` Else per kind:
+  gold `hunt("earn <n - gold> more gold" + why)`; level `hunt("reach level <n>" + why)`; mp `stay("your MP", why)`;
+  item and resource `obtain(key, why)`; flag the way to the nearest room with that flag; station the way to the
+  nearest room with that station (", a <key> station" + why); room the way there; monster the way to
+  `world.monsters[key]` (", where <key> lives" + why), else explore; wait `stay(value or action, " (<action> again
+  once it is back).")`; party `party_invite` someone here, else `meet`; quest_active `quest_accept{quest:[key]}`;
+  space `shop_sell{npc: shops}` here, else text only. `topNeed`: the newest need whose resolve gives a text.
+- **hunt(text)**: `attack{target: fair_monsters}` ("next step: fight here (XP and gold)", text + ` Fight here.`); else
+  the way to `nearestHunt` (text + ` ` + way text + `.`); else explore. **obtain(item)**: the first of
+  `me.craft.sources[item]` whose room is reachable (the way there, ", then <how> <item>"), or, for one here, buy,
+  gather or attack its monster (else `stay`); else `gather{resource:[item]}`; else explore. `stay` drops a blocked
+  monster before choosing to fight.
+- **Goals** (one slot left for talking): `quest_accept{quest: offers.here}` when `offers.room` is here ("goal: take on
+  a quest offered here"); each `planner.goals` action on L with its label (`run_for_mayor`, `vote`, `guild_create`,
+  `board_post`); the token contribution to a project here ("goal: help build a village project"); the way to the
+  giver of the first daily offer whose giver's room is known and reachable ("goal: take the daily quest <id> from
+  <giver> at <room>" + way); the craft step's option (label "goal: craft (<its label>)"); hunt ("goal: hunt for XP
+  and gold") when no option of its action is there yet; the frontier move ("goal: explore toward <room>" + way) when
+  there is no move yet. Next: `no quest to follow: choose a goal of your own, as your persona would, and keep at it.`,
+  or, with no option at all, `no quest step and nothing new nearby` and the plan is lost.
 
 ## 11. The situation bench
 

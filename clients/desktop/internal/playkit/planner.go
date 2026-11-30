@@ -33,6 +33,15 @@ type PlannerConfig struct {
 	BoardFlag          string             `json:"boardFlag"`
 	TownHallFlag       string             `json:"townHallFlag"`
 	CraftWork          map[string]float64 `json:"craftWork"`
+	// Needs and goals (10.9): the main param of each action (the refused target waits, not the action), how long a
+	// need is kept (needTurns; goalTurns for gold and levels), how many, the seconds a turn takes (to count a wait in
+	// turns), and the actions offered as goals when they are legal.
+	NeedParams      map[string]string `json:"needParams"`
+	NeedTurns       int               `json:"needTurns"`
+	GoalTurns       int               `json:"goalTurns"`
+	NeedsMax        int               `json:"needsMax"`
+	WaitTurnSeconds int               `json:"waitTurnSeconds"`
+	Goals           []Goal            `json:"goals"`
 }
 
 // SpeechConfig mirrors playkit.json "speech".
@@ -456,6 +465,7 @@ func (m *Menu) findOne(name string) (MenuAction, bool) {
 }
 
 func (p *planner) add(o MenuAction, ok bool) bool {
+	o, ok = p.unblocked(o, ok)
 	if !ok || len(p.opts) >= p.limit {
 		return false
 	}
@@ -551,16 +561,7 @@ func (p *planner) next() (MenuAction, bool, string) {
 		}
 		return ""
 	}
-	explore := func(why string) (MenuAction, bool, string) {
-		dirs, room := n.frontier()
-		if dirs == nil {
-			p.lost = true
-			return MenuAction{}, false, why + "; nowhere new to explore nearby"
-		}
-		text := why + ": explore toward " + room + way(dirs)
-		o, ok := p.moveTo(dirs, "next step")
-		return o, ok, text
-	}
+	explore := p.explore
 	if q, ok := obs.Get("quest"); ok && q.Kind == jv.Object {
 		room, id, giver := str(q, "room"), str(q, "id"), str(q, "giver")
 		switch str(q, "state") {
@@ -739,7 +740,7 @@ func (p *planner) next() (MenuAction, bool, string) {
 // stay: the quest's place is here. Fight what is here (drops, XP) or wait for `what` to come back.
 func (p *planner) stay(what, tag string) (MenuAction, bool, string) {
 	if fair, _ := Source("fair_monsters", p.obs, p.me); len(fair) > 0 {
-		if o, ok := p.fix("attack", [][2]any{{"target", fair}}, "next step: fight here (for "+what+")"); ok {
+		if o, ok := p.unblocked(p.fix("attack", [][2]any{{"target", fair}}, "next step: fight here (for "+what+")")); ok {
 			return o, ok, "you are where the quest sends you: fight here for " + what + tag
 		}
 	}
@@ -958,7 +959,7 @@ func (k *Kit) BuildPlan(base Menu, in TurnInput) Plan {
 		p.add(p.fix("rest", nil, "recover HP and MP for a little gold"))
 		p.add(p.fix("use", [][2]any{{"item", heal}}, "heal"))
 		text := ""
-		if !p.has("rest") {
+		if !p.has("rest") && !p.waiting("rest") {
 			if room := p.restRoom(); room != "" {
 				if dirs := p.nav.route(room, false); dirs != nil {
 					text = " Go rest at " + room + way(dirs) + "."
@@ -988,16 +989,27 @@ func (k *Kit) BuildPlan(base Menu, in TurnInput) Plan {
 		}
 	}
 	o, ok, nextText := p.next()
+	if n, blocked := p.blocker(o, ok); blocked {
+		// The step's action waits on a need the game named: work toward it instead.
+		o, ok, nextText = p.resolve(n)
+	} else if p.idle && !owner {
+		if no, nok, ntext := p.topNeed(); ntext != "" {
+			o, ok, nextText = no, nok, ntext
+			p.idle, p.lost = false, false
+		}
+	}
 	if owner && p.idle {
 		// No quest step: the owner's wish is the plan. Exploring stays an option, not "next step": a small model
 		// follows the next step over the wish.
 		ok, p.lost = false, false
 		nextText = "no quest step to do here: do what your owner asks."
 	}
-	hasNext := p.add(o, ok)
-	if talkFirst != "" && nextText != "" {
-		nextText = talkFirst + nextText
+	// No quest step and no need: goals of its own (exploring becomes one of them, not the next step).
+	goals := p.idle && !owner
+	if goals {
+		ok = false
 	}
+	hasNext := p.add(o, ok)
 	for _, a := range k.Planner.SafeAccepts {
 		if p.add(p.base.findOne(a)) {
 			break
@@ -1007,6 +1019,15 @@ func (k *Kit) BuildPlan(base Menu, in TurnInput) Plan {
 	if o, ok := p.base.findOne("trade_accept"); ok {
 		o.Label = "accept a trade offered to you (its terms are under \"Waiting for your answer\")"
 		p.add(o, ok)
+	}
+	if goals {
+		// One slot stays free for talking.
+		p.limit--
+		nextText = p.goals()
+		p.limit++
+	}
+	if talkFirst != "" && nextText != "" {
+		nextText = talkFirst + nextText
 	}
 	// With a concrete next step on the menu, no fight for XP and no exploring next to it: small models take the
 	// detour.
@@ -1262,8 +1283,11 @@ type Update struct {
 	OK            bool
 	Chat          []ChatLine // lines heard with the response
 	Self          string
-	Lost          bool   // the planner was lost this turn (Turn.Lost)
-	Code          string // the game's error code when the action was refused
+	Lost          bool     // the planner was lost this turn (Turn.Lost)
+	Code          string   // the game's error code when the action was refused
+	Need          jv.Value // the refusal's error.need (10.9)
+	Data          jv.Value // the response's data when the action succeeded
+	Me            jv.Value // GET /me as last read (item counts for needs)
 }
 
 // Track keeps the v2 memory (README 10.4): visits, deaths, speech, who addressed the character.
@@ -1332,6 +1356,7 @@ func (k *Kit) Track(m *Memory, u Update) {
 			kept = append(kept, Blocked{Room: from, Dir: dir})
 		}
 		m.Blocked = kept
+		k.trackNeeds(m, u)
 	}
 	m.Speech.Quiet++
 	if m.Addressed != nil {

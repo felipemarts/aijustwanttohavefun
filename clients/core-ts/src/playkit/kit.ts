@@ -47,6 +47,17 @@ export type Config = {
     townHallFlag: string;
     /** Work per unit of an input by how it is got (buy, gather, drop), added to the steps there (README 10.5 craft). */
     craftWork: Record<string, number>;
+    /**
+     * README 10.9: the main param of each action (the refused target waits, not the action), how long a need is kept
+     * (needTurns; goalTurns for gold and levels), how many, the seconds a turn takes (to count a wait in turns), and
+     * the actions offered as goals when they are legal.
+     */
+    needParams: Record<string, string>;
+    needTurns: number;
+    goalTurns: number;
+    needsMax: number;
+    waitTurnSeconds: number;
+    goals: { action: string; label: string }[];
   };
   /** Playkit v2 (README 10.3): when the character talks, and how its lines are kept apart. */
   speech: {

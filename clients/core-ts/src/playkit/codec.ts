@@ -3,7 +3,7 @@
  * absent means zero) and how memory is stored (Go's marshal rules: empty `world` maps, `told` and the other v2 lists, and a null `addressed`, are left out).
  */
 import { arr, get, isObj, isTrue, members, num, obj, parse, text, write, type JObj, type JV } from './jv.ts';
-import { emptyWorld, type Addressed, type Character, type ChatInput, type ChatLine, type GameErr, type Last, type Memory, type Recent, type TurnInput, type World, type WorldMap } from './types.ts';
+import { emptyWorld, type Addressed, type Character, type ChatInput, type ChatLine, type GameErr, type Last, type Memory, type Offers, type Pending, type Recent, type TurnInput, type World, type WorldMap } from './types.ts';
 
 export function characterFrom(v: JV | undefined): Character {
   return {
@@ -71,7 +71,37 @@ export function memoryFrom(v: JV | undefined): Memory {
     noProgress: Math.trunc(num(get(v, 'noProgress'))),
     lost: Math.trunc(num(get(v, 'lost'))),
     blocked: arr(get(v, 'blocked')).map((b) => ({ room: text(get(b, 'room')), dir: text(get(b, 'dir')), age: Math.trunc(num(get(b, 'age'))) })),
+    needs: arr(get(v, 'needs')).map(pendingFrom),
+    offers: offersFrom(get(v, 'offers')),
   };
+}
+
+function pendingFrom(v: JV): Pending {
+  return { kind: text(get(v, 'kind')), key: text(get(v, 'key')), n: num(get(v, 'n')), action: text(get(v, 'action')), param: text(get(v, 'param')), value: text(get(v, 'value')), age: Math.trunc(num(get(v, 'age'))) };
+}
+
+function offersFrom(v: JV | undefined): Offers | null {
+  if (!isObj(v)) return null;
+  return { room: text(get(v, 'room')), here: arr(get(v, 'here')).map((x) => text(x)), daily: arr(get(v, 'daily')).map((d) => ({ id: text(get(d, 'id')), giver: text(get(d, 'giver')) })) };
+}
+
+/** A pending need as Go marshals it: `key`, `n`, `param` and `value` left out when empty. */
+function pendingTo(n: Pending): JObj {
+  const out = obj(['kind', n.kind]);
+  if (n.key) out.set('key', n.key);
+  if (n.n) out.set('n', n.n);
+  out.set('action', n.action);
+  if (n.param) out.set('param', n.param);
+  if (n.value) out.set('value', n.value);
+  out.set('age', n.age);
+  return out;
+}
+
+function offersTo(o: Offers): JObj {
+  const out = obj(['room', o.room]);
+  if (o.here.length) out.set('here', [...o.here]);
+  if (o.daily.length) out.set('daily', o.daily.map((d) => obj(['id', d.id], ['giver', d.giver])));
+  return out;
 }
 
 function addressedFrom(v: JV | undefined): Addressed | null {
@@ -119,6 +149,8 @@ export function memoryTo(m: Memory): JObj {
   out.set('noProgress', m.noProgress);
   out.set('lost', m.lost);
   if (m.blocked.length) out.set('blocked', m.blocked.map((b) => obj(['room', b.room], ['dir', b.dir], ['age', b.age])));
+  if (m.needs.length) out.set('needs', m.needs.map(pendingTo));
+  if (m.offers) out.set('offers', offersTo(m.offers));
   return out;
 }
 

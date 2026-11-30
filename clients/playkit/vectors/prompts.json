@@ -1207,13 +1207,42 @@
      },
      {
       "role": "user",
-      "content": "Actions you can take now (params, AP cost):\nmove {\"dir\": \"south\"} (1 AP) - next step\nsay {\"text\": \"<text>\"} (0 AP) - talk to the people here: Gorm, Nell, in French, swearing like a tavern regular (tone, do not copy: \"Damn it, these bloody slimes stink worse than my boots!\") (name who you talk to)\n\nPlace: Broken Hall (ruins.hall), night. Flags: lawless.\nExits: south to ruins.gate, east to ruins.crypt.\nPeople here: Gorm (warrior 10), Nell (cleric 9, fallen).\nMonsters: skeleton x2 (level 10).\n\nYou are Sola, level 10 cleric. HP 150/160, MP 90/120, AP 200/240, XP 50/1500, gold 80, bag 5/30.\nEquipped: nothing.\nBag: minor_potion x1.\nSkills: heal (8 MP), smite (6 MP), revive (20 MP), holy_fire (15 MP).\n\nNext step: no quest step to do here: explore toward ruins.gate\nChoose your next action. Answer with one JSON object."
+      "content": "Actions you can take now (params, AP cost):\nattack {\"target\": \"skeleton\"} (1 AP) - goal: hunt for XP and gold\nmove {\"dir\": \"south\"} (1 AP) - goal: explore toward ruins.gate\nsay {\"text\": \"<text>\"} (0 AP) - talk to the people here: Gorm, Nell, in French, swearing like a tavern regular (tone, do not copy: \"Damn it, these bloody slimes stink worse than my boots!\") (name who you talk to)\nquest_list {} (0 AP) - look over your quests\n\nPlace: Broken Hall (ruins.hall), night. Flags: lawless.\nExits: south to ruins.gate, east to ruins.crypt.\nPeople here: Gorm (warrior 10), Nell (cleric 9, fallen).\nMonsters: skeleton x2 (level 10).\n\nYou are Sola, level 10 cleric. HP 150/160, MP 90/120, AP 200/240, XP 50/1500, gold 80, bag 5/30.\nEquipped: nothing.\nBag: minor_potion x1.\nSkills: heal (8 MP), smite (6 MP), revive (20 MP), holy_fire (15 MP).\n\nNext step: no quest to follow: choose a goal of your own, as your persona would, and keep at it.\nChoose your next action. Answer with one JSON object."
      }
     ],
-    "menu": ["move", "say"],
+    "menu": ["attack", "move", "say", "quest_list"],
     "schema": {
      "type": "object",
      "anyOf": [
+      {
+       "type": "object",
+       "properties": {
+        "thought": {
+         "type": "string",
+         "maxLength": 80
+        },
+        "action": {
+         "const": "attack"
+        },
+        "params": {
+         "type": "object",
+         "properties": {
+          "target": {
+           "type": "string",
+           "enum": ["skeleton"]
+          }
+         },
+         "required": ["target"],
+         "additionalProperties": false
+        },
+        "note": {
+         "type": "string",
+         "maxLength": 60
+        }
+       },
+       "required": ["thought", "action", "params", "note"],
+       "additionalProperties": false
+      },
       {
        "type": "object",
        "properties": {
@@ -1263,6 +1292,29 @@
           }
          },
          "required": ["text"],
+         "additionalProperties": false
+        },
+        "note": {
+         "type": "string",
+         "maxLength": 60
+        }
+       },
+       "required": ["thought", "action", "params", "note"],
+       "additionalProperties": false
+      },
+      {
+       "type": "object",
+       "properties": {
+        "thought": {
+         "type": "string",
+         "maxLength": 80
+        },
+        "action": {
+         "const": "quest_list"
+        },
+        "params": {
+         "type": "object",
+         "properties": {},
          "additionalProperties": false
         },
         "note": {

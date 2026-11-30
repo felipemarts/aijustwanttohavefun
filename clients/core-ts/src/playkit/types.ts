@@ -63,7 +63,23 @@ export type Memory = {
   lost: number;
   /** Exits refused at a gate, kept off routes for planner.blockedTurns (README 10.4). */
   blocked: Blocked[];
+  /** README 10.9: what the game said refused actions lack, until met; the quests on offer (quest_list). */
+  needs: Pending[];
+  offers: Offers | null;
 };
+
+/**
+ * A need the game named when it refused an action (README 10.9). `n` is absolute (gold or MP to hold, items to carry,
+ * the level, the party size) or, for a wait, the turns to wait. `param` and `value`: the refused action's main param
+ * (planner.needParams) and the value it had, so only that target waits ("" when the action has none).
+ */
+export type Pending = { kind: string; key: string; n: number; action: string; param: string; value: string; age: number };
+
+/** The quests on offer where the character last listed them (quest_list data): the room's, and the day's not done. */
+export type Offers = { room: string; here: string[]; daily: Daily[] };
+
+/** One of the day's quests and who gives it. */
+export type Daily = { id: string; giver: string };
 
 export type TurnInput = {
   character: Character;
@@ -88,8 +104,11 @@ export type Message = { role: 'system' | 'user' | 'assistant'; content: string }
 export type Turn = { messages: Message[]; menu: Menu; mode: string; end: string; lost: boolean };
 
 /** What happened in a turn, for `track` (README 10.4): the merged observations before and after the action. */
-/** `code`: the game's error code when the action was refused. */
-export type Update = { before: JV; after: JV; action: string; params: JV; ok: boolean; chat: ChatLine[]; self: string; lost: boolean; code?: string };
+/**
+ * `code`: the game's error code when the action was refused; `need`: its error.need (README 10.9); `data`: the
+ * response's data when the action succeeded; `me`: GET /me as last read (item counts for needs).
+ */
+export type Update = { before: JV; after: JV; action: string; params: JV; ok: boolean; chat: ChatLine[]; self: string; lost: boolean; code?: string; need?: JV; data?: JV; me?: JV };
 
 export type Decision = { thought: string; action: string; params: JV; note: string };
 
@@ -110,5 +129,5 @@ export function emptyWorld(): World {
 }
 
 export function emptyMemory(): Memory {
-  return { notes: [], recent: [], chat: [], noteWait: 0, world: emptyWorld(), told: [], visits: [], deaths: [], said: [], speech: { unanswered: 0, quiet: 0 }, addressed: null, outcomes: [], noProgress: 0, lost: 0, blocked: [] };
+  return { notes: [], recent: [], chat: [], noteWait: 0, world: emptyWorld(), told: [], visits: [], deaths: [], said: [], speech: { unanswered: 0, quiet: 0 }, addressed: null, outcomes: [], noProgress: 0, lost: 0, blocked: [], needs: [], offers: null };
 }

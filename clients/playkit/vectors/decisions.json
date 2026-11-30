@@ -443,7 +443,7 @@
    "expect": {
     "first": {
      "ok": false,
-     "problem": "action: must be one of: \"move\", \"say\""
+     "problem": "action: must be one of: \"attack\", \"move\", \"say\", \"quest_list\""
     }
    }
   },
@@ -454,7 +454,7 @@
    "expect": {
     "first": {
      "ok": false,
-     "problem": "action: must be one of: \"move\", \"say\""
+     "problem": "action: must be one of: \"attack\", \"move\", \"say\", \"quest_list\""
     }
    }
   },
@@ -465,7 +465,7 @@
    "expect": {
     "first": {
      "ok": false,
-     "problem": "action: must be one of: \"move\", \"say\""
+     "problem": "action: must be one of: \"attack\", \"move\", \"say\", \"quest_list\""
     }
    }
   },
@@ -476,7 +476,7 @@
    "expect": {
     "first": {
      "ok": false,
-     "problem": "action: must be one of: \"move\", \"say\""
+     "problem": "action: must be one of: \"attack\", \"move\", \"say\", \"quest_list\""
     }
    }
   },
@@ -487,7 +487,7 @@
    "expect": {
     "first": {
      "ok": false,
-     "problem": "action: must be one of: \"move\", \"say\""
+     "problem": "action: must be one of: \"attack\", \"move\", \"say\", \"quest_list\""
     }
    }
   },
@@ -498,7 +498,7 @@
    "expect": {
     "first": {
      "ok": false,
-     "problem": "action: must be one of: \"move\", \"say\""
+     "problem": "action: must be one of: \"attack\", \"move\", \"say\", \"quest_list\""
     }
    }
   },
@@ -509,7 +509,7 @@
    "expect": {
     "first": {
      "ok": false,
-     "problem": "action: must be one of: \"move\", \"say\""
+     "problem": "action: must be one of: \"attack\", \"move\", \"say\", \"quest_list\""
     }
    }
   },
