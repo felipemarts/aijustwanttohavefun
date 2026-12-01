@@ -13,6 +13,13 @@ for t in windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux
 done
 ```
 
+- **Window.** On Windows, a plain start (a double click) shows a small status window (`internal/window`, Win32 through
+  `golang.org/x/sys`, no cgo): whether the program is on and since when, how many characters play, whether the AI
+  and the game answer, a button that opens the interface in the browser, and one that turns the program off.
+  Closing it turns the program off after a confirmation, so an open window means the characters can play. The
+  console the system opened for a double click is hidden; started again while on, the program brings the running
+  window to the front and opens the browser instead. `--no-window` keeps the terminal only; `--no-open` (headless:
+  scripts, the stream's cast) shows neither browser nor window. macOS and Linux keep the terminal.
 - **Engine.** By default the built-in one: `ajwf-player engine download` (or the interface) fetches the pinned
   llama.cpp build and the LFM3 1.7B Q4_K_M model (about 1.1 GB) into the OS cache directory, checks their SHA-256
   against `internal/engine/pins.go`, and runs `llama-server` on a free loopback port while the program runs.

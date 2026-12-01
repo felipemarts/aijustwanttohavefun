@@ -31,13 +31,17 @@ import (
 	"github.com/aijustwanttohavefun/aijustwanttohavefun/clients/desktop/internal/playkit"
 	"github.com/aijustwanttohavefun/aijustwanttohavefun/clients/desktop/internal/store"
 	"github.com/aijustwanttohavefun/aijustwanttohavefun/clients/desktop/internal/webui"
+	"github.com/aijustwanttohavefun/aijustwanttohavefun/clients/desktop/internal/window"
 )
 
 const usage = `ajwf-player: your agents in AI Just Want to Have Fun, played by a local AI.
 
 Usage:
-  ajwf-player [flags]                 start, serve the interface on 127.0.0.1 and open the browser
-      --no-open                       do not open the browser (the URL with its session token is printed)
+  ajwf-player [flags]                 start, serve the interface on 127.0.0.1 and open the browser; on Windows a
+                                      small window shows that it is on and opens the browser again, and closing
+                                      it turns the program off (started again while on: the running one shows)
+      --no-open                       headless: no browser, no window (the URL with its session token is printed)
+      --no-window                     no window (the terminal stays; Ctrl+C turns it off)
       --port N                        port of the interface (default: a free one)
 
   ajwf-player open                    print and open the interface link of the running program again
@@ -79,37 +83,52 @@ func (c *common) register(fs *flag.FlagSet) {
 	fs.StringVar(&c.secrets, "secrets", "auto", "")
 }
 
+// gui: started for the window, with no terminal to read: errors also show in a message box.
+var gui bool
+
 func die(format string, a ...any) {
 	fmt.Fprintf(os.Stderr, "ajwf-player: "+format+"\n", a...)
+	if gui {
+		window.Alert("", fmt.Sprintf(format, a...))
+	}
 	os.Exit(1)
 }
 
 // open builds the core; withLock takes the data-directory lock (any command that writes).
 func (c *common) open(withLock bool, trace bool) (*core.Core, *lock.Lock) {
-	data, err := paths.Data(c.dataDir)
+	co, l, err := c.tryOpen(withLock, trace)
 	if err != nil {
 		die("%v", err)
+	}
+	return co, l
+}
+
+// tryOpen is open returning its error (lock.ErrHeld when another instance holds the data directory).
+func (c *common) tryOpen(withLock bool, trace bool) (*core.Core, *lock.Lock, error) {
+	data, err := paths.Data(c.dataDir)
+	if err != nil {
+		return nil, nil, err
 	}
 	cache, err := paths.Cache(c.cacheDir)
 	if err != nil {
-		die("%v", err)
+		return nil, nil, err
 	}
 	if err := os.MkdirAll(data, 0o700); err != nil {
-		die("%v", err)
+		return nil, nil, err
 	}
 	var l *lock.Lock
 	if withLock {
 		if l, err = lock.Acquire(data); err != nil {
-			die("%v", err)
+			return nil, nil, err
 		}
 	}
 	co, err := core.New(core.Options{DataDir: data, CacheDir: cache, SecretsMode: c.secrets, Server: c.server, Trace: trace,
 		Logf: func(s string) { fmt.Fprintln(os.Stderr, time.Now().Format("15:04:05"), s) }})
 	if err != nil {
 		l.Release()
-		die("%v", err)
+		return nil, nil, err
 	}
-	return co, l
+	return co, l, nil
 }
 
 func main() {
@@ -181,10 +200,23 @@ func serve(args []string) {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	c.register(fs)
 	noOpen := fs.Bool("no-open", false, "")
+	noWindow := fs.Bool("no-window", false, "")
 	port := fs.Int("port", 0, "")
 	trace := fs.Bool("trace", false, "")
 	parse(fs, args)
-	co, l := c.open(true, *trace)
+	gui = window.Supported && !*noOpen && !*noWindow
+	co, l, err := c.tryOpen(true, *trace)
+	if errors.Is(err, lock.ErrHeld) && !*noOpen {
+		// Started again while on (a second double click): show the running one instead.
+		window.FocusExisting()
+		if u, rerr := runningURL(c.dataDir); rerr == nil {
+			_ = openBrowser(u)
+			return
+		}
+	}
+	if err != nil {
+		die("%v", err)
+	}
 	defer l.Release()
 	srv, err := httpapi.Listen(co, webui.FS(), *port)
 	if err != nil {
@@ -211,12 +243,56 @@ func serve(args []string) {
 			fmt.Println("Could not open the browser; open the link above.")
 		}
 	}
-	<-ctx.Done()
+	if gui {
+		window.HideOwnConsole()
+		window.Run(ctx, window.Options{Lang: co.Settings().Language, Started: time.Now(),
+			Status: func() window.Status { return windowStatus(co) }, Open: func() { _ = openBrowser(srv.URL()) }})
+	} else {
+		<-ctx.Done()
+	}
 	fmt.Println("Stopping…")
 	sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	_ = srv.Shutdown(sctx)
 	cancel()
 	co.Close()
+}
+
+// windowStatus is what the status window shows: characters told to play count as playing (resting between turns
+// included).
+func windowStatus(co *core.Core) window.Status {
+	st := co.State()
+	s := window.Status{Total: len(st.Characters), Engine: st.Engine.Status, ServerOK: st.Server.Reachable}
+	for _, ch := range st.Characters {
+		switch ch.Status {
+		case "playing", "thinking", "resting":
+			s.Playing++
+		}
+	}
+	return s
+}
+
+// runningURL is the interface link of the instance running with this data directory, once it answers.
+func runningURL(dataDir string) (string, error) {
+	data, err := paths.Data(dataDir)
+	if err != nil {
+		return "", err
+	}
+	var run struct {
+		Port  int    `json:"port"`
+		Token string `json:"token"`
+	}
+	if err := store.ReadJSON(filepath.Join(data, "run.json"), &run); err != nil || run.Port == 0 {
+		return "", errors.New("no running ajwf-player found for this data directory; start it with `ajwf-player`")
+	}
+	base := "http://127.0.0.1:" + strconv.Itoa(run.Port)
+	req, _ := http.NewRequest(http.MethodGet, base+"/core/state", nil)
+	req.Header.Set("Authorization", "Bearer "+run.Token)
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
+	if err != nil || resp.StatusCode != 200 {
+		return "", errors.New("the recorded instance does not answer; start it with `ajwf-player`")
+	}
+	resp.Body.Close()
+	return base + "/#token=" + run.Token, nil
 }
 
 // openRunning prints and opens the interface link of a running instance (when its tab was closed).
@@ -225,26 +301,10 @@ func openRunning(args []string) {
 	fs := flag.NewFlagSet("open", flag.ExitOnError)
 	c.register(fs)
 	parse(fs, args)
-	data, err := paths.Data(c.dataDir)
+	u, err := runningURL(c.dataDir)
 	if err != nil {
 		die("%v", err)
 	}
-	var run struct {
-		Port  int    `json:"port"`
-		Token string `json:"token"`
-	}
-	if err := store.ReadJSON(filepath.Join(data, "run.json"), &run); err != nil || run.Port == 0 {
-		die("no running ajwf-player found for this data directory; start it with `ajwf-player`")
-	}
-	base := "http://127.0.0.1:" + strconv.Itoa(run.Port)
-	req, _ := http.NewRequest(http.MethodGet, base+"/core/state", nil)
-	req.Header.Set("Authorization", "Bearer "+run.Token)
-	resp, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
-	if err != nil || resp.StatusCode != 200 {
-		die("the recorded instance does not answer; start it with `ajwf-player`")
-	}
-	resp.Body.Close()
-	u := base + "/#token=" + run.Token
 	fmt.Println("  " + u)
 	if err := openBrowser(u); err != nil {
 		fmt.Println("Could not open the browser; open the link above.")
