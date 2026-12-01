@@ -369,6 +369,10 @@ func (p *planner) resolve(n Pending) (MenuAction, bool, string) {
 // topNeed is the newest pending need the planner can do something about.
 func (p *planner) topNeed() (MenuAction, bool, string) {
 	for i := len(p.in.Memory.Needs) - 1; i >= 0; i-- {
+		// A wait comes back by itself: with nothing else to do, the goals fill the time, not waiting.
+		if p.in.Memory.Needs[i].Kind == "wait" {
+			continue
+		}
 		if o, ok, text := p.resolve(p.in.Memory.Needs[i]); text != "" {
 			return o, ok, text
 		}
@@ -447,53 +451,22 @@ func (p *planner) explore(why string) (MenuAction, bool, string) {
 	return o, ok, why + ": explore toward " + room + way(dirs)
 }
 
-// goals fills the menu when no quest has a step to do (README 10.9): the quests on offer here, the day's quests
-// elsewhere, the legal planner.goals actions, a village project, crafting, hunting and exploring, one option each.
-// The model picks as its persona would. Returns the next-step text.
-func (p *planner) goals() string {
-	of := p.in.Memory.Offers
-	if of != nil && of.Room == p.nav.here && len(of.Here) > 0 {
-		p.add(p.fix("quest_accept", [][2]any{{"quest", of.Here}}, "goal: take on a quest offered here"))
-	}
-	for _, g := range p.k.Planner.Goals {
-		if o, ok := p.base.findOne(g.Action); ok {
-			o.Label = g.Label
-			p.add(o, ok)
+// goals fills the menu when no quest has a step to do (README 10.9, 10.10). With a goal the character chose and a
+// step toward it from here, that step alone (it keeps at it; no detours next to it). Else the goals open now
+// (goalMenu), one option each; the one the character picks becomes its goal. Returns the next-step text and whether
+// a goal step is on the menu.
+func (p *planner) goals() (string, bool) {
+	if d := p.in.Memory.Mind; d != nil && d.Goal != nil {
+		if o, ok, text := p.pursue(*d.Goal); ok && p.add(o, ok) {
+			p.lost = false
+			return "your goal, chosen by you: " + d.Goal.Label + ". " + text + " Keep at it.", true
 		}
 	}
-	if ids := p.projectsHere(); len(ids) > 0 {
-		if o, ok := p.tokenContribution(ids); ok {
-			o.Label = "goal: help build a village project"
-			p.add(o, ok)
-		}
-	}
-	if of != nil {
-		for _, d := range of.Daily {
-			room, known := p.nav.w.NPCs[d.Giver]
-			if !known || room == p.nav.here {
-				continue
-			}
-			if dirs := p.nav.route(room, false); dirs != nil {
-				p.add(p.moveTo(dirs, "goal: take the daily quest "+d.ID+" from "+d.Giver+" at "+room+way(dirs)))
-				break
-			}
-		}
-	}
-	if o, ok, _ := p.craft("", ""); ok {
-		o.Label = "goal: craft (" + o.Label + ")"
-		p.add(o, ok)
-	}
-	if o, ok, _ := p.hunt("hunt"); ok && !p.has(o.Name) {
-		o.Label = "goal: hunt for XP and gold"
-		p.add(o, ok)
-	}
-	if dirs, room := p.nav.frontier(); dirs != nil && !p.has("move") {
-		p.add(p.moveTo(dirs, "goal: explore toward "+room+way(dirs)))
-	}
+	p.goalMenu()
 	if len(p.opts) == 0 {
 		p.lost = true
-		return "no quest step and nothing new nearby"
+		return "no quest step and nothing new nearby", false
 	}
 	p.lost = false
-	return "no quest to follow: choose a goal of your own, as your persona would, and keep at it."
+	return "no quest to follow: choose a goal of your own, as your persona would, and keep at it.", false
 }

@@ -4,6 +4,8 @@
 
 {{notes}}
 
+{{mind}}
+
 {{quests}}
 
 {{status}}

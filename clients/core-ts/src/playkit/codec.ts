@@ -3,7 +3,7 @@
  * absent means zero) and how memory is stored (Go's marshal rules: empty `world` maps, `told` and the other v2 lists, and a null `addressed`, are left out).
  */
 import { arr, get, isObj, isTrue, members, num, obj, parse, text, write, type JObj, type JV } from './jv.ts';
-import { emptyWorld, type Addressed, type Character, type ChatInput, type ChatLine, type GameErr, type Last, type Memory, type Offers, type Pending, type Recent, type TurnInput, type World, type WorldMap } from './types.ts';
+import { emptyMind, emptyWorld, type Addressed, type Character, type ChatInput, type ChatLine, type GameErr, type Last, type Mem, type Memory, type Mind, type Offers, type Pending, type Recent, type TurnInput, type World, type WorldMap } from './types.ts';
 
 export function characterFrom(v: JV | undefined): Character {
   return {
@@ -73,7 +73,65 @@ export function memoryFrom(v: JV | undefined): Memory {
     blocked: arr(get(v, 'blocked')).map((b) => ({ room: text(get(b, 'room')), dir: text(get(b, 'dir')), age: Math.trunc(num(get(b, 'age'))) })),
     needs: arr(get(v, 'needs')).map(pendingFrom),
     offers: offersFrom(get(v, 'offers')),
+    mind: mindFrom(get(v, 'mind')),
   };
+}
+
+const texts = (v: JV | undefined): string[] => arr(v).map((x) => text(x));
+
+function memFrom(v: JV): Mem {
+  return { id: text(get(v, 'id')), text: text(get(v, 'text')), about: texts(get(v, 'about')), turn: Math.trunc(num(get(v, 'turn'))) };
+}
+
+function mindFrom(v: JV | undefined): Mind | null {
+  if (!isObj(v)) return null;
+  const d = emptyMind();
+  const s = get(v, 'self');
+  const g = get(v, 'goal');
+  d.memories = arr(get(v, 'memories')).map(memFrom);
+  d.lessons = arr(get(v, 'lessons')).map(memFrom);
+  d.self = { mood: text(get(s, 'mood')), traits: texts(get(s, 'traits')), likes: texts(get(s, 'likes')), dislikes: texts(get(s, 'dislikes')), style: text(get(s, 'style')) };
+  d.story = text(get(v, 'story'));
+  d.goal = isObj(g) ? { id: text(get(g, 'id')), label: text(get(g, 'label')), why: text(get(g, 'why')), age: Math.trunc(num(get(g, 'age'))), moves: Math.trunc(num(get(g, 'moves'))) } : null;
+  d.marks = texts(get(v, 'marks'));
+  d.next = Math.trunc(num(get(v, 'next')));
+  d.since = Math.trunc(num(get(v, 'since')));
+  d.turn = Math.trunc(num(get(v, 'turn')));
+  return d;
+}
+
+function memTo(x: Mem): JObj {
+  const out = obj(['id', x.id], ['text', x.text]);
+  if (x.about.length) out.set('about', [...x.about]);
+  out.set('turn', x.turn);
+  return out;
+}
+
+/** The mind as Go marshals it: empty lists and texts and a null goal left out; self, next, since and turn always. */
+export function mindTo(d: Mind): JObj {
+  const out = obj();
+  if (d.memories.length) out.set('memories', d.memories.map(memTo));
+  if (d.lessons.length) out.set('lessons', d.lessons.map(memTo));
+  const s = obj();
+  if (d.self.mood) s.set('mood', d.self.mood);
+  if (d.self.traits.length) s.set('traits', [...d.self.traits]);
+  if (d.self.likes.length) s.set('likes', [...d.self.likes]);
+  if (d.self.dislikes.length) s.set('dislikes', [...d.self.dislikes]);
+  if (d.self.style) s.set('style', d.self.style);
+  out.set('self', s);
+  if (d.story) out.set('story', d.story);
+  if (d.goal) {
+    const g = obj(['id', d.goal.id], ['label', d.goal.label]);
+    if (d.goal.why) g.set('why', d.goal.why);
+    g.set('age', d.goal.age);
+    if (d.goal.moves) g.set('moves', d.goal.moves);
+    out.set('goal', g);
+  }
+  if (d.marks.length) out.set('marks', [...d.marks]);
+  out.set('next', d.next);
+  out.set('since', d.since);
+  out.set('turn', d.turn);
+  return out;
 }
 
 function pendingFrom(v: JV): Pending {
@@ -151,6 +209,7 @@ export function memoryTo(m: Memory): JObj {
   if (m.blocked.length) out.set('blocked', m.blocked.map((b) => obj(['room', b.room], ['dir', b.dir], ['age', b.age])));
   if (m.needs.length) out.set('needs', m.needs.map(pendingTo));
   if (m.offers) out.set('offers', offersTo(m.offers));
+  if (m.mind) out.set('mind', mindTo(m.mind));
   return out;
 }
 

@@ -162,5 +162,31 @@
     "pl": "Polish",
     "ar": "Arabic",
     "hi": "Hindi"
+  },
+  "mind": {
+    "reflectEvery": 40,
+    "reflectMin": 12,
+    "reflectMarks": 3,
+    "memories": 30,
+    "shown": 5,
+    "memoryText": 160,
+    "about": 3,
+    "ops": 4,
+    "lessons": 6,
+    "lessonOps": 2,
+    "moodText": 40,
+    "traits": 3,
+    "likes": 4,
+    "wordText": 40,
+    "styleText": 120,
+    "storyText": 400,
+    "whyText": 120,
+    "marks": 8,
+    "markText": 120,
+    "markActions": ["quest_accept", "quest_turn_in", "craft", "contribute", "run_for_mayor", "vote", "guild_create", "guild_join", "board_post", "friend_request", "friend_accept", "party_invite", "party_accept", "trade_accept", "declare_rival", "duel_accept", "choose_profession", "set_title"],
+    "choices": 8,
+    "goalTurns": 150,
+    "exploreMoves": 6,
+    "maxTokens": 900
   }
 }

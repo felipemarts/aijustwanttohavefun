@@ -78,6 +78,9 @@ type MenuAction struct {
 	// Label (v2): why the planner offers it, shown after the AP cost; Chat: a quoted line shown under it.
 	Label string
 	Chat  string
+	// Goal (10.10): the goal this option stands for (a goal id, maybe with a {param}); choosing it makes it the
+	// character's goal.
+	Goal string
 }
 
 // Find returns the menu entry for an action. When the menu offers the action more than once (v2: the same action

@@ -219,6 +219,16 @@ func TestPlannerVectors(t *testing.T) {
 		ti.Map = wm
 		turn := k.BuildTurn(doc, ti)
 		got := jv.Obj("mode", jv.Str(turn.Mode), "end", jv.Str(turn.End), "menu", jv.StrArr(turn.Menu.Names()), "messages", messagesValue(turn.Messages), "schema", turn.Menu.Schema)
+		// 10.10: the goal a chosen action stands for, and the goals a reflection may choose here.
+		if ch, ok := c.Get("choose"); ok {
+			act, _ := ch.Get("action")
+			params, _ := ch.Get("params")
+			id, label := turn.Menu.GoalOf(act.S, params)
+			got.Set("goal", jv.Obj("id", jv.Str(id), "label", jv.Str(label)))
+		}
+		if v, ok := c.Get("choices"); ok && v.B {
+			got.Set("choices", memoryValue(k.GoalChoices(doc, ti)))
+		}
 		check(t, c, got, name.S)
 	}
 	file.Set("cases", cases)
@@ -397,6 +407,10 @@ func TestMemoryVectors(t *testing.T) {
 			u.Need, _ = uv.Get("need")
 			u.Data, _ = uv.Get("data")
 			u.Me, _ = uv.Get("me")
+			goal, _ := uv.Get("goal")
+			u.Goal = goal.S
+			gl, _ := uv.Get("goalLabel")
+			u.GoalLabel = gl.S
 			k.Track(&m, u)
 			check(t, c, jv.Obj("memory", memoryValue(m)), name.S)
 		case "stuck":
@@ -411,6 +425,20 @@ func TestMemoryVectors(t *testing.T) {
 			from, _ := c.Get("from")
 			to, _ := c.Get("to")
 			check(t, c, jv.Obj("world", memoryValue(w), "path", jv.StrArr(w.Path(from.S, to.S))), name.S)
+		case "reflect":
+			iv, _ := c.Get("input")
+			ti := turnInput(t, iv)
+			chv, _ := c.Get("choices")
+			choices := decode[[]GoalChoice](t, chv)
+			raw, _ := c.Get("raw")
+			msgs, schema := k.ReflectTurn(ti, choices)
+			m := ti.Memory
+			applied := k.ApplyReflection(raw.S, &m, choices)
+			check(t, c, jv.Obj("messages", messagesValue(msgs), "schema", schema, "applied", jv.BoolV(applied),
+				"notes", jv.StrArr(m.Notes), "mind", memoryValue(m.Mind)), name.S)
+		case "due":
+			mv, _ := c.Get("memory")
+			check(t, c, jv.BoolV(k.ReflectDue(decode[Memory](t, mv))), name.S)
 		case "compaction":
 			cn, _ := c.Get("charName")
 			nv, _ := c.Get("notes")

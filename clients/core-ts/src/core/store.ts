@@ -30,7 +30,8 @@ export type Snapshot = {
 };
 
 /** An `/act` sent but not yet answered, kept so a restart can repeat it with the same `Idempotency-Key`. */
-export type PendingAct = { idemKey: string; action: string; paramsJson: string; thought: string; note: string; at: number };
+/** `goal`, `goalLabel` (playkit README 10.10): the goal the chosen menu option stood for, when it stood for one. */
+export type PendingAct = { idemKey: string; action: string; paramsJson: string; thought: string; note: string; at: number; goal?: string; goalLabel?: string };
 
 /** Counters per character, as the desktop core keeps them (turn quality and speed). Not in the contract. */
 export type TurnStats = {

@@ -38,7 +38,7 @@ import { arr, at, get, has, isObj, isTrue, members, num, obj, parse, text, write
 import type { PaceName } from '../playkit/kit.ts';
 import type { SchemaDoc } from '../playkit/schema.ts';
 import { clip } from '../playkit/text.ts';
-import type { Decision, GameErr, Last, Memory, Message, WorldMap } from '../playkit/types.ts';
+import type { Decision, GameErr, Last, Mem, Memory, Message, WorldMap } from '../playkit/types.ts';
 import type { Ports, TimerHandle } from '../ports.ts';
 import { PriorityLock, deadline } from '../util/async.ts';
 import { CoreFault, FAULT, isAbort } from '../util/errors.ts';
@@ -62,7 +62,6 @@ const CLASSES = ['warrior', 'mage', 'rogue', 'cleric'] as const;
 const PACES = ['relaxed', 'normal', 'active'] as const;
 /** Inbox kinds worth a highlight (as the desktop core marks them). */
 const BIG_KINDS = new Set(['level_up', 'achievement', 'rare_drop', 'fountain_jackpot', 'title', 'fallen', 'quest_done', 'pvp_kill', 'betrayal']);
-const COMPACTION_TOKENS = 400;
 
 export type LocalCoreOptions = {
   ports: Ports;
@@ -1200,7 +1199,9 @@ export class LocalCore implements Core {
       await this.writeLog(live, { kind: 'system', text: this.t('pvp_refused') });
       return this.endSession(live, 'why_none');
     }
-    const pending: PendingAct = { idemKey: this.ids.opaque('t_', 24), action: d.action, paramsJson: write(d.params), thought: this.redactor.scrub(d.thought), note: d.note, at: this.now };
+    // README 10.10: the goal the chosen option stood for becomes the character's goal (in track, after the act).
+    const goal = this.brain.goalOf(turn.menu, d.action, d.params);
+    const pending: PendingAct = { idemKey: this.ids.opaque('t_', 24), action: d.action, paramsJson: write(d.params), thought: this.redactor.scrub(d.thought), note: d.note, at: this.now, ...(goal.id !== '' ? { goal: goal.id, goalLabel: goal.label } : {}) };
     r.pendingAct = pending;
     await this.save(live);
     await this.sendAct(live, pending, res.source, inferMs, turnStart, turn.lost);
@@ -1285,12 +1286,25 @@ export class LocalCore implements Core {
     if (cur) r.cursor = cur;
     const heard = this.brain.heard(get(body, 'messages'));
     for (const m of arr(get(body, 'messages'))) await this.logMessage(live, m);
-    this.brain.track(live.memory, { before: prevObs, after: live.obs, action: p.action, params, ok, chat: heard.chat, self: r.name, lost, ...(gerr ? { code: gerr.code, need: at(body, 'error', 'need') ?? null } : {}), ...(last.data !== undefined ? { data: last.data } : {}), me: live.me });
+    this.brain.track(live.memory, {
+      before: prevObs,
+      after: live.obs,
+      action: p.action,
+      params,
+      ok,
+      chat: heard.chat,
+      self: r.name,
+      lost,
+      ...(gerr ? { code: gerr.code, need: at(body, 'error', 'need') ?? null } : {}),
+      ...(last.data !== undefined ? { data: last.data } : {}),
+      me: live.me,
+      ...(p.goal ? { goal: p.goal, goalLabel: p.goalLabel ?? '' } : {}),
+    });
     this.noteStuck(live);
     const moved = text(at(prevObs, 'room', 'id')) !== text(at(live.obs, 'room', 'id'));
-    const needCompact = this.brain.remember(live.memory, this.brain.recentOf(p.action, params, ok, ok ? narration : '', gerr), p.note, heard.chat);
+    this.brain.remember(live.memory, this.brain.recentOf(p.action, params, ok, ok ? narration : '', gerr), p.note, heard.chat);
     if (r.command && r.command.turnsLeft > 0 && --r.command.turnsLeft === 0) r.command = undefined;
-    if (needCompact) await this.compact(live);
+    if (this.brain.reflectDue(live.memory)) await this.reflect(live, await this.schemaDoc(r.server), session.map);
     if (moved) await this.probe(live);
     // After XP, /me again too: its quest kill counters changed (README 10.1).
     const gained = ok && xpGain(get(prevObs, 'you'), get(live.obs, 'you')) > 0;
@@ -1311,17 +1325,30 @@ export class LocalCore implements Core {
     live.rec.stuck = reason ? { reason, since: this.now } : undefined;
   }
 
-  /** README 5.4: merge the notes; on any failure keep the newest. */
-  private async compact(live: Live): Promise<void> {
-    const t = this.brain.compactionTurn(live.rec.name, live.memory.notes);
+  /**
+   * README 10.10: the character thinks back over its life (memories, lessons, self, story, goal); this also takes in
+   * the notes, in place of compaction. On an engine failure the answer is empty: nothing changes but the notes cut.
+   */
+  private async reflect(live: Live, doc: SchemaDoc, map: WorldMap | null): Promise<void> {
+    const input = { character: this.character_(live), observation: live.obs, me: live.me, last: null, events: [], memory: live.memory, command: '', map };
+    const choices = this.brain.goalChoices(doc, input);
+    const t = this.brain.reflectTurn(input, choices);
+    let raw = '';
     try {
-      const c = await this.infer(t.messages, t.schema, COMPACTION_TOKENS, PRIORITY.memory, live.ctrl?.signal);
-      live.memory.notes = this.brain.applyCompaction(c.text, live.memory.notes).map((n) => this.redactor.scrub(n));
-      live.rec.stats.compactions++;
-      await this.writeLog(live, { kind: 'system', text: this.t('memory') });
+      raw = (await this.infer(t.messages, t.schema, this.brain.kit.config.mind.maxTokens, PRIORITY.memory, live.ctrl?.signal)).text;
     } catch {
-      live.memory.notes = this.brain.applyCompaction('', live.memory.notes);
+      // keep raw empty
     }
+    if (!this.brain.applyReflection(raw, live.memory, choices)) return;
+    const d = live.memory.mind;
+    if (d) {
+      const scrub = (x: Mem): Mem => ({ ...x, text: this.redactor.scrub(x.text) });
+      d.memories = d.memories.map(scrub);
+      d.lessons = d.lessons.map(scrub);
+      d.story = this.redactor.scrub(d.story);
+    }
+    live.rec.stats.compactions++;
+    await this.writeLog(live, { kind: 'system', text: this.t('memory', { goal: d?.goal?.label ?? '-' }) });
   }
 }
 

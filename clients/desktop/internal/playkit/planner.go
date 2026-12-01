@@ -1023,8 +1023,17 @@ func (k *Kit) BuildPlan(base Menu, in TurnInput) Plan {
 	if goals {
 		// One slot stays free for talking.
 		p.limit--
-		nextText = p.goals()
+		nextText, hasNext = p.goals()
 		p.limit++
+	} else if p.lost && !owner {
+		// No way to what the quest needs from here (a closed road, nothing new to explore): the goals open now as
+		// something else to do meanwhile, one slot left for talking.
+		p.limit--
+		p.goalMenu()
+		p.limit++
+		if len(p.opts) > 0 {
+			nextText += "; meanwhile, do something else from the list"
+		}
 	}
 	if talkFirst != "" && nextText != "" {
 		nextText = talkFirst + nextText
@@ -1288,6 +1297,8 @@ type Update struct {
 	Need          jv.Value // the refusal's error.need (10.9)
 	Data          jv.Value // the response's data when the action succeeded
 	Me            jv.Value // GET /me as last read (item counts for needs)
+	// Goal, GoalLabel (10.10): the goal the chosen option stood for (Menu.GoalOf), "" for none.
+	Goal, GoalLabel string
 }
 
 // Track keeps the v2 memory (README 10.4): visits, deaths, speech, who addressed the character.
@@ -1357,6 +1368,7 @@ func (k *Kit) Track(m *Memory, u Update) {
 		}
 		m.Blocked = kept
 		k.trackNeeds(m, u)
+		k.trackMind(m, u, yb, ya)
 	}
 	m.Speech.Quiet++
 	if m.Addressed != nil {

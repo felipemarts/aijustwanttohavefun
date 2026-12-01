@@ -8,7 +8,8 @@ import type { Kit } from './kit.ts';
 import { away, str, strList } from './read.ts';
 import { findOne, signature, source, type Menu, type MenuAction } from './schema.ts';
 import { joinList, lower, plain, quoted, trimSpace, words } from './text.ts';
-import type { Daily, Decision, MapRoom, Memory, Offers, Pending, TurnInput, Update, World, WorldMap } from './types.ts';
+import type { Daily, Decision, MapRoom, Memory, MindGoal, Offers, Pending, TurnInput, Update, World, WorldMap } from './types.ts';
+import { activeQuests, levelOf, trackMind } from './mind.ts';
 
 const roomOf = (obsv: JV): JV | undefined => get(obsv, 'room');
 
@@ -871,6 +872,8 @@ class Planner {
   topNeed(): Next {
     const needs = this.input.memory.needs;
     for (let i = needs.length - 1; i >= 0; i--) {
+      // A wait comes back by itself: with nothing else to do, the goals fill the time, not waiting.
+      if (needs[i]!.kind === 'wait') continue;
       const r = this.resolve(needs[i]!);
       if (r.text !== '') return r;
     }
@@ -945,38 +948,130 @@ class Planner {
   }
 
   /**
-   * The menu when no quest has a step to do (README 10.9): the quests on offer here, the day's quests elsewhere, the
-   * legal planner.goals actions, a village project, crafting, hunting and exploring, one option each. The model picks
-   * as its persona would. Returns the next-step text.
+   * The menu when no quest has a step to do (README 10.9, 10.10). With a goal the character chose and a step toward it
+   * from here, that step alone (it keeps at it; no detours next to it). Else the goals open now (goalMenu), one option
+   * each; the one the character picks becomes its goal. Returns the next-step text and whether a goal step is on the
+   * menu.
    */
-  goals(): string {
-    const of = this.input.memory.offers;
-    if (of && of.room === this.nav.here && of.here.length > 0) this.add(this.fix('quest_accept', [['quest', of.here]], 'goal: take on a quest offered here'));
-    for (const g of this.kit.config.planner.goals) this.add(labelled(findOne(this.base, g.action), g.label));
-    const ids = this.projectsHere();
-    if (ids.length > 0) this.add(labelled(this.tokenContribution(ids) ?? undefined, 'goal: help build a village project'));
-    for (const d of of?.daily ?? []) {
-      const room = this.input.memory.world.npcs.get(d.giver);
-      if (room === undefined || room === this.nav.here) continue;
-      const dirs = this.nav.route(room);
-      if (dirs) {
-        this.add(this.moveTo(dirs, `goal: take the daily quest ${d.id} from ${d.giver} at ${room}${way(dirs)}`));
-        break;
+  goals(): { text: string; step: boolean } {
+    const g = this.input.memory.mind?.goal;
+    if (g) {
+      const n = this.pursue(g);
+      if (n.option && this.add(n.option)) {
+        this.lost = false;
+        return { text: `your goal, chosen by you: ${g.label}. ${n.text} Keep at it.`, step: true };
       }
     }
-    const c = this.craft('', '');
-    if (c.option) this.add({ ...c.option, label: `goal: craft (${c.option.label ?? ''})` });
-    const h = this.hunt('hunt');
-    if (h.option && !this.has(h.option.name)) this.add({ ...h.option, label: 'goal: hunt for XP and gold' });
-    const f = this.nav.frontier();
-    if (f && !this.has('move')) this.add(this.moveTo(f.dirs, `goal: explore toward ${f.room}${way(f.dirs)}`));
+    this.goalMenu();
     if (this.opts.length === 0) {
       this.lost = true;
-      return 'no quest step and nothing new nearby';
+      return { text: 'no quest step and nothing new nearby', step: false };
     }
     this.lost = false;
-    return 'no quest to follow: choose a goal of your own, as your persona would, and keep at it.';
+    return { text: 'no quest to follow: choose a goal of your own, as your persona would, and keep at it.', step: false };
   }
+
+  /**
+   * README 10.10: the goals the character can take on now, one option each, each carrying its goal id: the quests on
+   * offer here, the legal planner.goals actions, a village project, the day's quest elsewhere, crafting, befriending
+   * someone here, hunting for the next level, exploring.
+   */
+  goalMenu(): void {
+    const of = this.input.memory.offers;
+    if (of && of.room === this.nav.here && of.here.length > 0) this.add(goalled(this.fix('quest_accept', [['quest', of.here]], 'goal: take on a quest offered here'), 'quest:{quest}'));
+    for (const g of this.kit.config.planner.goals) this.add(goalled(labelled(findOne(this.base, g.action), g.label), `act:${g.action}`));
+    const ids = this.projectsHere();
+    if (ids.length > 0) this.add(goalled(labelled(this.tokenContribution(ids) ?? undefined, 'goal: help build a village project'), 'project'));
+    const active = activeQuests(this.me);
+    for (const d of of?.daily ?? []) {
+      const room = this.input.memory.world.npcs.get(d.giver);
+      if (room === undefined || room === this.nav.here || active.includes(d.id)) continue;
+      const dirs = this.nav.route(room);
+      if (dirs && this.add(goalled(this.moveTo(dirs, `goal: take the daily quest ${d.id} from ${d.giver} at ${room}${way(dirs)}`), `quest:${d.id}`))) break;
+    }
+    const c = this.craft('', '');
+    if (c.option) this.add({ ...c.option, label: `goal: craft (${c.option.label ?? ''})`, goal: 'craft' });
+    const others = this.others();
+    if (others.length > 0) this.add(goalled(this.fix('friend_request', [['agent', others]], 'goal: make a friend of someone here'), 'friend:{agent}'));
+    const h = this.hunt('hunt');
+    if (h.option && !this.has(h.option.name)) {
+      const next = formatNumber(levelOf(this.obs) + 1);
+      this.add({ ...h.option, label: `goal: hunt for XP and gold, up to level ${next}`, goal: `level:${next}` });
+    }
+    const f = this.nav.frontier();
+    if (f && !this.has('move')) this.add(goalled(this.moveTo(f.dirs, `goal: explore toward ${f.room}${way(f.dirs)}`), 'explore'));
+  }
+
+  /**
+   * README 10.10: the step toward the chosen goal, or no option when there is none from here (the goals menu comes back
+   * and the character may choose again). A step waiting on a need gives the way to the need.
+   */
+  pursue(g: MindGoal): Next {
+    const i = g.id.indexOf(':');
+    const kind = i >= 0 ? g.id.slice(0, i) : g.id;
+    const arg = i >= 0 ? g.id.slice(i + 1) : '';
+    let n: Next = { option: null, text: '' };
+    switch (kind) {
+      case 'quest': {
+        const of = this.input.memory.offers;
+        if (!of) break;
+        if (of.room === this.nav.here && of.here.includes(arg)) {
+          n = { option: this.fix('quest_accept', [['quest', [arg]]], ''), text: `quest_accept ${arg} here.` };
+          break;
+        }
+        for (const d of of.daily) {
+          const room = this.input.memory.world.npcs.get(d.giver);
+          if (d.id === arg && room !== undefined && room !== this.nav.here) n = this.goTowards(room, `, then take the quest ${arg} from ${d.giver}.`);
+        }
+        break;
+      }
+      case 'level':
+        n = this.hunt('Hunt for XP:');
+        break;
+      case 'craft':
+        n = this.craft('', '');
+        break;
+      case 'act': {
+        const o = findOne(this.base, arg);
+        if (o) {
+          n = { option: o, text: `${arg} here.` };
+          break;
+        }
+        const pl = this.kit.config.planner;
+        const flag = arg === 'board_post' ? pl.boardFlag : arg === 'run_for_mayor' || arg === 'vote' ? pl.townHallFlag : '';
+        if (flag !== '') n = this.goToFlag(flag, `, then ${arg}.`);
+        break;
+      }
+      case 'project': {
+        const ids = this.projectsHere();
+        if (ids.length > 0) n = { option: this.tokenContribution(ids), text: 'contribute to a village project here.' };
+        break;
+      }
+      case 'friend':
+        if (this.others().includes(arg)) n = { option: this.fix('friend_request', [['agent', [arg]]], ''), text: `friend_request ${arg}, and talk with them.` };
+        break;
+      case 'explore':
+        n = this.explore('Explore');
+        break;
+    }
+    if (!n.option) return { option: null, text: '' };
+    const blocker = this.blocker(n.option);
+    if (blocker) return this.resolve(blocker);
+    return { option: { ...n.option, label: `your goal: ${g.label}`, goal: g.id }, text: n.text };
+  }
+}
+
+/** A copy of a menu entry standing for a goal, or null. */
+function goalled(a: MenuAction | null, goal: string): MenuAction | null {
+  return a ? { ...a, goal } : null;
+}
+
+/** README 10.10: the goal options open now, at most mind.choices (`goalChoices` lists them for the reflection). */
+export function goalMenuOptions(kit: Kit, base: Menu, input: TurnInput): MenuAction[] {
+  const p = new Planner(kit, base, input);
+  p.limit = kit.config.mind.choices;
+  p.goalMenu();
+  return p.opts;
 }
 
 /** The action and its target param for each social quest step. */
@@ -1092,15 +1187,22 @@ export function buildPlan(kit: Kit, base: Menu, input: TurnInput): Plan {
   // No quest step and no need: goals of its own (exploring becomes one of them, not the next step).
   const goals = p.idle && !owner;
   if (goals) option = null;
-  const hasNext = p.add(option);
+  let hasNext = p.add(option);
   for (const a of pl.safeAccepts) if (p.add(findOne(base, a))) break;
   // A trade offered to the character: on the menu, not taken for it (it may be a bad deal); the prompt shows its terms.
   p.add(labelled(findOne(base, 'trade_accept'), 'accept a trade offered to you (its terms are under "Waiting for your answer")'));
   if (goals) {
     // One slot stays free for talking.
     p.limit--;
-    nextText = p.goals();
+    ({ text: nextText, step: hasNext } = p.goals());
     p.limit++;
+  } else if (p.lost && !owner) {
+    // No way to what the quest needs from here (a closed road, nothing new to explore): the goals open now as something
+    // else to do meanwhile, one slot left for talking.
+    p.limit--;
+    p.goalMenu();
+    p.limit++;
+    if (p.opts.length > 0) nextText += '; meanwhile, do something else from the list';
   }
   if (talkFirst !== '' && nextText !== '') nextText = talkFirst + nextText;
   // With a concrete next step on the menu, no fight for XP and no exploring next to it: small models take the detour.
@@ -1185,6 +1287,7 @@ export function track(kit: Kit, m: Memory, u: Update): void {
     if (u.action === 'move' && !u.ok && from !== '' && dir !== '' && pl.blockedCodes.includes(u.code ?? '')) kept.push({ room: from, dir, age: 0 });
     m.blocked = kept;
     trackNeeds(kit, m, u);
+    trackMind(kit, m, u, yb, ya);
   }
   m.speech = { ...m.speech, quiet: m.speech.quiet + 1 };
   if (m.addressed) {

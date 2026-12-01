@@ -5,7 +5,8 @@ import { away, gauge, numText, str, strList } from './read.ts';
 import { buildMenu, decisionSchema, paramsText, resting, type Menu, type SchemaDoc } from './schema.ts';
 import { buildPlan } from './planner.ts';
 import { clip, joinList, plain, quoted, render, trimSpace } from './text.ts';
-import type { Character, ChatLine, Last, Message, QuestTold, Recent, Turn, TurnInput, World } from './types.ts';
+import type { Character, ChatLine, Last, Message, Mind, QuestTold, Recent, Turn, TurnInput, World } from './types.ts';
+import { mindBlock, selfLine } from './mind.ts';
 import { worldPath } from './world.ts';
 
 const level = (obsv: JV): string => numText(get(obsv, 'you'), 'lvl');
@@ -22,8 +23,9 @@ export function systemPromptValues(kit: Kit, c: Character, obsv: JV): Record<str
   };
 }
 
-export function systemPrompt(kit: Kit, c: Character, obsv: JV): string {
-  return render(kit.templates.system, { ...systemPromptValues(kit, c, obsv), language_name: kit.languageName(c.language) });
+/** README 10.10: `self` is the mind's self and story (selfLine), "" without a mind. */
+export function systemPrompt(kit: Kit, c: Character, obsv: JV, mind: Mind | null = null): string {
+  return render(kit.templates.system, { ...systemPromptValues(kit, c, obsv), self: selfLine(kit, mind), language_name: kit.languageName(c.language) });
 }
 
 export function statusBlock(kit: Kit, c: Character, obsv: JV, me: JV): string {
@@ -339,8 +341,13 @@ function actionsBlock(menu: Menu): string {
  */
 export function buildTurn(kit: Kit, doc: SchemaDoc, input: TurnInput): Turn {
   const c = input.character;
-  const legal = buildMenu(kit, doc, input.observation, input.me, c.allowPvp, c.name, resting(doc, input.last, input.memory.recent));
-  const plan = buildPlan(kit, legal, input);
+  const rest = resting(doc, input.last, input.memory.recent);
+  let plan = buildPlan(kit, buildMenu(kit, doc, input.observation, input.me, c.allowPvp, c.name, rest), input);
+  if (plan.menu.length === 0 && plan.end === '' && rest.length > 0) {
+    // Resting an action is for variety, never at the cost of an empty menu: the session would end, no turn would pass,
+    // and the action would rest for ever.
+    plan = buildPlan(kit, buildMenu(kit, doc, input.observation, input.me, c.allowPvp, c.name, []), input);
+  }
   const menu: Menu = { actions: plan.menu, schema: decisionSchema(kit, plan.menu), said: [...input.memory.said, ...kit.voiceExamples(c.language)] };
   const next = plan.next;
   const end = plan.end === '' && menu.actions.length === 0 ? 'none' : plan.end;
@@ -351,6 +358,7 @@ export function buildTurn(kit: Kit, doc: SchemaDoc, input: TurnInput): Turn {
     happened: happenedBlock(kit, input.last, input.events),
     chat: chatBlock(kit, input.memory.chat),
     notes: notesBlock(kit, input.memory.notes),
+    mind: mindBlock(kit, input.memory.mind, input.observation, input.me),
     recent: recentBlock(kit, input.memory.recent),
     owner: ownerBlock(kit, input.command, input.me),
     actions: actionsBlock(menu),
@@ -358,7 +366,7 @@ export function buildTurn(kit: Kit, doc: SchemaDoc, input: TurnInput): Turn {
   });
   return {
     messages: [
-      { role: 'system', content: systemPrompt(kit, c, input.observation) },
+      { role: 'system', content: systemPrompt(kit, c, input.observation, input.memory.mind) },
       { role: 'user', content: user },
     ],
     menu,

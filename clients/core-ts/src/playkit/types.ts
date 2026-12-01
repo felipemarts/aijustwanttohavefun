@@ -66,7 +66,31 @@ export type Memory = {
   /** README 10.9: what the game said refused actions lack, until met; the quests on offer (quest_list). */
   needs: Pending[];
   offers: Offers | null;
+  /** README 10.10: memories, lessons, self, story and goal, shaped by the character in reflection turns. */
+  mind: Mind | null;
 };
+
+/**
+ * README 10.10, the mind. `marks`: what happened since the last reflection; `next`: the number of the next memory id;
+ * `since`: turns since the last reflection; `turn`: turns lived (a memory's age).
+ */
+export type Mind = { memories: Mem[]; lessons: Mem[]; self: Self; story: string; goal: MindGoal | null; marks: string[]; next: number; since: number; turn: number };
+
+/** One memory or lesson: `about` holds the names, places and quests it is about (how it is recalled). */
+export type Mem = { id: string; text: string; about: string[]; turn: number };
+
+/** The part of the personality the character edits itself. */
+export type Self = { mood: string; traits: string[]; likes: string[]; dislikes: string[]; style: string };
+
+/** The goal the character chose (`quest:<id>`, `level:<n>`, `act:<action>`, `craft`, `project`, `friend:<agent>`, `explore`). */
+export type MindGoal = { id: string; label: string; why: string; age: number; moves: number };
+
+/** A goal the reflection may choose. */
+export type GoalChoice = { id: string; label: string };
+
+export function emptyMind(): Mind {
+  return { memories: [], lessons: [], self: { mood: '', traits: [], likes: [], dislikes: [], style: '' }, story: '', goal: null, marks: [], next: 0, since: 0, turn: 0 };
+}
 
 /**
  * A need the game named when it refused an action (README 10.9). `n` is absolute (gold or MP to hold, items to carry,
@@ -106,9 +130,10 @@ export type Turn = { messages: Message[]; menu: Menu; mode: string; end: string;
 /** What happened in a turn, for `track` (README 10.4): the merged observations before and after the action. */
 /**
  * `code`: the game's error code when the action was refused; `need`: its error.need (README 10.9); `data`: the
- * response's data when the action succeeded; `me`: GET /me as last read (item counts for needs).
+ * response's data when the action succeeded; `me`: GET /me as last read (item counts for needs). `goal`, `goalLabel`
+ * (README 10.10): the goal the chosen option stood for (`goalOf`), absent for none.
  */
-export type Update = { before: JV; after: JV; action: string; params: JV; ok: boolean; chat: ChatLine[]; self: string; lost: boolean; code?: string; need?: JV; data?: JV; me?: JV };
+export type Update = { before: JV; after: JV; action: string; params: JV; ok: boolean; chat: ChatLine[]; self: string; lost: boolean; code?: string; need?: JV; data?: JV; me?: JV; goal?: string; goalLabel?: string };
 
 export type Decision = { thought: string; action: string; params: JV; note: string };
 
@@ -129,5 +154,5 @@ export function emptyWorld(): World {
 }
 
 export function emptyMemory(): Memory {
-  return { notes: [], recent: [], chat: [], noteWait: 0, world: emptyWorld(), told: [], visits: [], deaths: [], said: [], speech: { unanswered: 0, quiet: 0 }, addressed: null, outcomes: [], noProgress: 0, lost: 0, blocked: [], needs: [], offers: null };
+  return { notes: [], recent: [], chat: [], noteWait: 0, world: emptyWorld(), told: [], visits: [], deaths: [], said: [], speech: { unanswered: 0, quiet: 0 }, addressed: null, outcomes: [], noProgress: 0, lost: 0, blocked: [], needs: [], offers: null, mind: null };
 }

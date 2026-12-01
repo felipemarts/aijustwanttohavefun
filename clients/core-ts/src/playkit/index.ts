@@ -12,7 +12,9 @@ import { parseSchemaDoc, type Menu, type SchemaDoc } from './schema.ts';
 import { stuckReason, track } from './planner.ts';
 import { stripName } from './text.ts';
 import { observe, observeProbe, parseWorldMap, toProbe, worldPath } from './world.ts';
-import type { ChatInput, ChatLine, Decision, GameErr, Memory, Message, Recent, Resolution, Turn, TurnInput, Update, World, WorldMap } from './types.ts';
+import { goalOf, reflectDue } from './mind.ts';
+import { applyReflection, goalChoices, reflectTurn } from './reflect.ts';
+import type { ChatInput, ChatLine, Decision, GameErr, GoalChoice, Memory, Message, Recent, Resolution, Turn, TurnInput, Update, World, WorldMap } from './types.ts';
 
 export class Playkit {
   readonly kit: Kit;
@@ -90,6 +92,25 @@ export class Playkit {
   chatTurn(input: ChatInput): Message[] {
     return chatTurn(this.kit, input);
   }
+  /** README 10.10: the goal a chosen action stands for ("" for none). */
+  goalOf(menu: Menu, action: string, params: JV): { id: string; label: string } {
+    return goalOf(menu, action, params);
+  }
+  /** README 10.10: whether the character should think back now (also when its notes are full). */
+  reflectDue(memory: Memory): boolean {
+    return reflectDue(this.kit, memory);
+  }
+  /** README 10.10: the goals a reflection may choose now. */
+  goalChoices(doc: SchemaDoc, input: TurnInput): GoalChoice[] {
+    return goalChoices(this.kit, doc, input);
+  }
+  reflectTurn(input: TurnInput, choices: GoalChoice[]): ReturnType<typeof reflectTurn> {
+    return reflectTurn(this.kit, input, choices);
+  }
+  /** README 10.10: the answer into memory.mind; false (notes cut, nothing else changed) on a bad answer. */
+  applyReflection(raw: string, memory: Memory, choices: GoalChoice[]): boolean {
+    return applyReflection(this.kit, raw, memory, choices);
+  }
   wakes(event: JV, name: string): boolean {
     return this.kit.wakes(event, name);
   }
@@ -106,3 +127,5 @@ export { ERR_NOT_JSON, extract, validateSchema } from './decide.ts';
 export * as jv from './jv.ts';
 export * as text from './text.ts';
 export * from './codec.ts';
+export { goalOf, reflectDue } from './mind.ts';
+export { applyReflection, goalChoices, reflectTurn } from './reflect.ts';

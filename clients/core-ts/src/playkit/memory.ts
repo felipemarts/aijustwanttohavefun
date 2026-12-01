@@ -4,6 +4,7 @@ import type { Kit } from './kit.ts';
 import { str } from './read.ts';
 import { chatBlock, notesBlock, recentBlock, statusBlock, systemPromptValues } from './prompt.ts';
 import { clip, plain, render, trimSpace } from './text.ts';
+import { mindBlock, selfLine } from './mind.ts';
 import { extract, validateSchema } from './decide.ts';
 import type { ChatInput, ChatLine, GameErr, Memory, Message, QuestTold, Recent } from './types.ts';
 
@@ -101,6 +102,8 @@ export function chatTurn(kit: Kit, input: ChatInput): Message[] {
   if (has(input.observation, 'room')) status += `\nPlace: ${plain(str(room, 'name'), 80)} (${str(room, 'id')}).`;
   const sys = render(kit.templates.chat, {
     ...systemPromptValues(kit, input.character, input.observation),
+    self: selfLine(kit, input.memory.mind),
+    mind: mindBlock(kit, input.memory.mind, input.observation, input.me),
     status,
     notes: notesBlock(kit, input.memory.notes),
     recent: recentBlock(kit, input.memory.recent),

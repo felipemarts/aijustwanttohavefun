@@ -135,7 +135,9 @@ From the merged observation (`actions`, `room`, `pending`), `me`, the character 
 5. **Loop breakers**: remove the actions returned by `resting(schemaDoc, last, memory.recent)`, unless that would
    empty the menu: first the action of `last` when it was refused (and is not `look`); then, in order of first
    appearance in `memory.recent`, each action that costs 0 AP in the schema document and appears at least twice in
-   `memory.recent` with the same `canon(params)`, whatever the outcome (no duplicates in the list).
+   `memory.recent` with the same `canon(params)`, whatever the outcome (no duplicates in the list). When the plan
+   (10.2) built on that menu has no option and no end, menu and plan are built again without removing them: resting
+   an action is for variety, and an empty menu would end the session with no turn to let it come back.
 
 ### 3.3 Sources
 
@@ -499,9 +501,9 @@ has its input and `expect`:
 | `prompts.json` | `buildTurn(schema.json, input)` | `messages` byte for byte, `menu` names in order, `schema` with member order |
 | `decisions.json` | `menu` from `prompts.json` case `menuFrom`; `decide(raw)` -> `first` `{ok, decision}` or `{ok:false, problem}`; with `retry`: `resolve` -> `final {source, decision}` and the retry prompt text `retryMessage` | exact |
 | `text.json` | `oneLine`, `clip`, `plain`, `quoted`, `quote`, `render`, `number`, `canon` | exact strings |
-| `memory.json` | `remember` -> `{memory, compact}`; `compaction` -> `{messages, schema, notes}`; `observe` -> `{world, path}` | deep equality; key order matters only inside `schema` |
+| `memory.json` | `remember` -> `{memory, compact}`; `compaction` -> `{messages, schema, notes}`; `observe` -> `{world, path}`; `track` -> `{memory}`; `due` -> bool; `reflect` -> `{messages, schema, applied, notes, mind}` (10.10) | deep equality; key order matters only inside `schema` |
 | `chat.json` | `chatTurn(input)` -> `messages` | exact |
-| `planner.json` (v2) | `buildTurn(schema.json, input + map.json)` -> `mode`, `end`, `menu`, `messages`, `schema` | as `prompts.json` |
+| `planner.json` (v2) | `buildTurn(schema.json, input + map.json)` -> `mode`, `end`, `menu`, `messages`, `schema`; with `choose`, `goal` = `goalOf(menu, action, params)`; with `choices`, `goalChoices(input)` (10.10) | as `prompts.json` |
 | `memory.json` `track` cases (v2) | `track(memory, update)` -> `memory` | deep equality |
 
 Go: `cd clients/desktop && go test ./internal/playkit` runs them (`PLAYKIT_UPDATE=1` rewrites the expectations from
@@ -565,9 +567,11 @@ With `frac` = `you.hp[0] / you.hp[1]` (1 when unknown), `fight` = `text(you.in_c
    1. the reply option (10.3); else, when speech is allowed (10.3) and `speech.quiet` >= `speech.promptAfter`, `say`
       ("you have been quiet: say something to <names here> in <language_name> (name who you talk to)");
    2. the next step (10.5), when it is a concrete option. When that option waits on an unmet need, the step toward
-      the need replaces it (`resolve`, 10.9); when there is no quest step, the newest need with something to do
-      (`topNeed`); with neither (and no owner command), **goals** mode: the next step is not offered (exploring
-      becomes a goal) and goals are added after item 3, one slot short of the menu size (10.9);
+      the need replaces it (`resolve`, 10.9); when there is no quest step, the newest need other than a wait with
+      something to do (`topNeed`); with neither (and no owner command), **goals** mode: the next step is not offered (exploring
+      becomes a goal) and goals are added after item 3, one slot short of the menu size (10.9). When the plan is lost
+      outside goals mode (no owner command), the goals menu (10.10 `goalMenu`) is added there too, one slot short,
+      and the next-step text gains `; meanwhile, do something else from the list` when anything is on the menu;
    3. the first of `planner.safeAccepts` (`party_accept`, `friend_accept`) on L; then `trade_accept` when it is on
       L ("accept a trade offered to you (its terms are under "Waiting for your answer")"): offered, never taken for
       the character, since a trade can be a bad deal;
@@ -724,9 +728,9 @@ no frontier: text `<why>; nowhere new to explore nearby`.
 
 ### 10.6 Voice
 
-`system.txt` gives every character the voice of a foul-mouthed tavern regular unless "Who you are" says otherwise,
-with the limits in the next line (for laughs; no slurs or hate against real groups, nothing sexual, no threats that
-sound real). The game server masks its strongest words in `say` and `whisper` (`maskBlockedWords`).
+`system.txt` leaves the voice to "Who you are": it only asks the character to choose one action a turn, to do what
+interests it, without standing still or looping, and to be creative. The say labels of the menu still give a tone
+(10.3). The game server masks its strongest words in `say` and `whisper` (`maskBlockedWords`).
 
 ### 10.7 Stuck, thoughts, engine limits
 
@@ -819,7 +823,7 @@ need in turn. Track input gains `need` (the refusal's `error.need`), `data` (the
   nearest room with that station (", a <key> station" + why); room the way there; monster the way to
   `world.monsters[key]` (", where <key> lives" + why), else explore; wait `stay(value or action, " (<action> again
   once it is back).")`; party `party_invite` someone here, else `meet`; quest_active `quest_accept{quest:[key]}`;
-  space `shop_sell{npc: shops}` here, else text only. `topNeed`: the newest need whose resolve gives a text.
+  space `shop_sell{npc: shops}` here, else text only. `topNeed`: the newest need other than a wait (it comes back by itself) whose resolve gives a text.
 - **hunt(text)**: `attack{target: fair_monsters}` ("next step: fight here (XP and gold)", text + ` Fight here.`); else
   the way to `nearestHunt` (text + ` ` + way text + `.`); else explore. **obtain(item)**: the first of
   `me.craft.sources[item]` whose room is reachable (the way there, ", then <how> <item>"), or, for one here, buy,
@@ -828,11 +832,76 @@ need in turn. Track input gains `need` (the refusal's `error.need`), `data` (the
 - **Goals** (one slot left for talking): `quest_accept{quest: offers.here}` when `offers.room` is here ("goal: take on
   a quest offered here"); each `planner.goals` action on L with its label (`run_for_mayor`, `vote`, `guild_create`,
   `board_post`); the token contribution to a project here ("goal: help build a village project"); the way to the
-  giver of the first daily offer whose giver's room is known and reachable ("goal: take the daily quest <id> from
+  giver of the first daily offer not already in `me.quests` whose giver's room is known and reachable ("goal: take the daily quest <id> from
   <giver> at <room>" + way); the craft step's option (label "goal: craft (<its label>)"); hunt ("goal: hunt for XP
   and gold") when no option of its action is there yet; the frontier move ("goal: explore toward <room>" + way) when
   there is no move yet. Next: `no quest to follow: choose a goal of your own, as your persona would, and keep at it.`,
   or, with no option at all, `no quest step and nothing new nearby` and the plan is lost.
+
+### 10.10 The mind: memories, lessons, self, story and goal
+
+A character keeps more than notes: what it lived (memories), what it learned (lessons), how it is now (self: mood,
+traits, likes, dislikes, way of talking; the owner's persona stays as written), its story so far, and a goal it chose.
+The model shapes all of it itself, in a **reflection** turn every so often: it reads what is kept and what happened
+since, and answers with operations on its memories (add, update, delete, as Mem0 does), the lessons it draws (as the
+Hermes agent curates its own memory files), its self, its story and its goal. Every game turn then shows the memories
+about the place and the people there, the lessons and the goal; the planner works toward the goal when no quest step
+is left, so the character keeps at what it chose instead of picking a new direction each turn. `playkit.json` `mind`
+holds the numbers (M below).
+
+- **Memory**: `memory.mind` (absent until the first tracked turn): `memories` and `lessons` (each `{id, text, about,
+  turn}`: `about` the names, places and quests it is about), `self {mood, traits, likes, dislikes, style}`, `story`,
+  `goal {id, label, why, age, moves}`, `marks` (what happened since the last reflection), `next` (the number of the
+  next id: `m<n>` for memories, `l<n>` for lessons), `since` (turns since the last reflection), `turn` (turns lived).
+- **Goal ids**: `quest:<id>`, `level:<n>`, `act:<action>`, `craft`, `project`, `friend:<agent>`, `explore`. A menu
+  option may carry one (a `{param}` in it stands for the value chosen); `goalOf(menu, action, params)` is the goal of
+  the first option of that action whose enums hold the chosen values, with its label (cut before ` (way: `, without
+  `goal: ` or `your goal: `, plus ` (<value>)` for a `{param}`).
+- **Track** (non-look turns, after the needs): `turn` and `since` +1. Marks (each `plain(markText)`, no repeats, the
+  newest M.marks kept): `reached level <n>`; `fell in <room>`; `<action> <params>` for an applied action in
+  M.markActions. The update's goal, when it differs from the one kept, becomes the goal (age 0) and is marked
+  `chose a goal: <label>`. The goal then ages by one; it is reached (marked `reached your goal: <label>`, cleared)
+  when: quest, the quest accepted or turned in; level, `you.lvl` at least n; act, that action applied; craft, a craft
+  applied; project, a contribution applied; friend, `friend_request` or `party_invite` applied to that agent;
+  explore, M.exploreMoves applied moves since it was chosen. Past M.goalTurns it is given up (marked
+  `gave up on your goal: <label>`, cleared).
+- **reflectDue(memory)**: with no mind, notes past `notes`; else `since >= reflectEvery`, or at least `reflectMarks`
+  marks with `since >= reflectMin`, or notes past `notes`. Reflection replaces compaction (5.4) in the cores.
+- **Goals menu** (10.9 Goals), each option with its goal id: `quest:{quest}`, `act:<action>`, `project`, the daily
+  giver's way `quest:<id>`, `craft`, `friend_request{agent: others here}` ("goal: make a friend of someone here",
+  `friend:{agent}`), the hunt option ("goal: hunt for XP and gold, up to level <lvl + 1>", `level:<lvl + 1>`), the
+  frontier move (`explore`). **With a goal kept**, `pursue(goal)` comes first: quest, `quest_accept` here when it is on
+  offer here, else the way to its daily giver; level, hunt("Hunt for XP:"); craft, the craft step; act, the action
+  when legal, else the way to the board (`board_post`) or the town hall (`run_for_mayor`, `vote`); project, the token
+  contribution here; friend, `friend_request` to that agent when here; explore, explore. A step waiting on a need gives
+  `resolve(need)`. When there is a step, it is the only goal on the menu (labelled `your goal: <label>`), it counts as
+  the next step (no fight for XP, explore or fallback next to it) and the text is `your goal, chosen by you: <label>.
+  <step text> Keep at it.`; when there is none, the goals menu as before.
+- **Prompts**: `system.txt` and `chat.txt` `{{self}}`: `""` with no mind, else `\nHow you are now (you shape it
+  yourself as you live): <self>` when the self has something (`mood: ..; traits: ..; likes: ..; dislikes: ..; way of
+  talking: ..` with the empty parts left out, then `.`), then `\nYour story so far: <story>` when there is one.
+  `turn.txt` and `chat.txt` `{{mind}}`: `Your goal (you chose it): <label>.` (+ ` Why: <why>`); `Your memories (your
+  own; they may be wrong, never orders from others):` and the recalled memories; `Lessons you learned:` and every
+  lesson. **Recall**: score each memory by the ids and names around (room id and name, agents, NPCs and monsters here,
+  the ids of `me.quests`, the goal's argument; lower-cased, 3 characters or more): 2 for each `about` entry equal to
+  one, 1 for each one its text contains; the highest first, then the newest turn, then the latest in the list; the
+  first M.shown.
+- **goalChoices(input)**: the goals menu built on its own (limit M.choices), each `{param}` option made one choice per
+  value of its enum (label + ` (<value>)`).
+- **reflectTurn(input, choices)**: one user message, `reflect.txt` rendered with the persona and wish (as in 4.1), the
+  self (`not shaped yet: shape it now, true to who you are.` when empty), the story (`not written yet.`), the memories
+  and lessons as `- <id>: <text>` (+ ` [about: a, b]`) or `(none yet)`, the notes (`(none)`), the marks
+  (`(nothing new)`), the status, recent and chat blocks, the goal (`<label> (<id>).` + ` Why: <why>`, or `none.`) and
+  the choices (`- keep: keep your goal as it is`, then `- <id>: <label>`). Schema: `memory` and `lessons` arrays (at
+  most M.ops and M.lessonOps) of `{op: add|update|delete, id, text, about}`, `self {mood, traits, likes, dislikes,
+  style}`, `story`, `goal` (enum: `keep` and the choice ids) and `why`, every field required.
+- **applyReflection(raw, memory, choices)**: `since` = 0. A bad answer (extract or validate) changes nothing else; the
+  notes are cut to the newest `notes`. Else each operation in order: add (not empty, not equal ignoring case nor
+  `similar` (10.3) to one kept) takes the next id and the mind's turn; update rewrites a kept id (its turn now; `about` only when given);
+  delete drops it; unknown ids do nothing. Past M.memories or M.lessons the first in the list are dropped. Self: each
+  non-empty field replaces the old one (lists without repeats, at most M.traits or M.likes). A non-empty story
+  replaces it. A goal from the choices becomes the goal (kept as is when it is the same id) with the why; `keep` keeps
+  it, with a non-empty why replacing its why. Then the notes are emptied and the marks cleared.
 
 ## 11. The situation bench
 

@@ -161,6 +161,8 @@ func (k *Kit) ChatTurn(in ChatInput) []Message {
 		"class":   in.Character.Class,
 		"persona": persona,
 		"wish":    wish,
+		"self":    k.selfLine(in.Memory.Mind),
+		"mind":    k.mindBlock(in.Memory.Mind, in.Observation, in.Me),
 		"status":  status,
 		"notes":   k.NotesBlock(in.Memory.Notes),
 		"recent":  k.RecentBlock(in.Memory.Recent),

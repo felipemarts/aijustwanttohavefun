@@ -98,6 +98,7 @@ type Config struct {
 		BackoffSeconds       int     `json:"backoffSeconds"`
 	} `json:"engine"`
 	Speech SpeechConfig `json:"speech"`
+	Mind   MindConfig   `json:"mind"`
 }
 
 // Kit is the loaded configuration and templates.
@@ -128,7 +129,7 @@ func Load() (*Kit, error) {
 	if g, ok := k.Limits["monsterLevelGap"]; ok {
 		fairGap = g
 	}
-	for _, name := range []string{"system", "turn", "retry", "chat", "compact"} {
+	for _, name := range []string{"system", "turn", "retry", "chat", "compact", "reflect"} {
 		b, err := kitFS.ReadFile("kit/prompts/" + name + ".txt")
 		if err != nil {
 			return nil, err

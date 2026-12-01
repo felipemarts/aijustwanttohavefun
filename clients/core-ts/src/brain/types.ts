@@ -28,6 +28,11 @@ export type Brain = Pick<
   | 'compactionTurn'
   | 'applyCompaction'
   | 'chatTurn'
+  | 'goalOf'
+  | 'reflectDue'
+  | 'goalChoices'
+  | 'reflectTurn'
+  | 'applyReflection'
   | 'wakes'
   | 'refreshesMe'
 > & { readonly kit: Kit };

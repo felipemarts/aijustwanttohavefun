@@ -530,8 +530,9 @@ func (c *Core) session(ctx context.Context, ch *character, gc *game.Client) {
 		if last.Data != nil {
 			data = *last.Data
 		}
+		goal, goalLabel := turn.Menu.GoalOf(d.Action, d.Params)
 		k.Track(&ch.rec.Memory, playkit.Update{Before: prevObs, After: ch.rec.Obs, Action: d.Action, Params: d.Params, OK: ok, Chat: heardChat, Self: ch.rec.Name, Lost: turn.Lost, Code: code,
-			Need: jvGet(body, "error", "need"), Data: data, Me: ch.rec.Me})
+			Need: jvGet(body, "error", "need"), Data: data, Me: ch.rec.Me, Goal: goal, GoalLabel: goalLabel})
 		if reason := k.StuckReason(ch.rec.Memory); reason != ch.rec.Stuck.Reason {
 			ch.rec.Stuck = stuckState{Reason: reason}
 			if reason != "" {
@@ -539,27 +540,40 @@ func (c *Core) session(ctx context.Context, ch *character, gc *game.Client) {
 			}
 		}
 		moved := jvGet(prevObs, "room", "id").Text() != jvGet(ch.rec.Obs, "room", "id").Text()
-		needCompact := k.Remember(&ch.rec.Memory, ptr(playkit.RecentOf(d.Action, d.Params, ok, narration, gerr)), d.Note, heardChat)
+		k.Remember(&ch.rec.Memory, ptr(playkit.RecentOf(d.Action, d.Params, ok, narration, gerr)), d.Note, heardChat)
 		if ch.rec.CommandTurns > 0 {
 			ch.rec.CommandTurns--
 			if ch.rec.CommandTurns == 0 {
 				ch.rec.Command = ""
 			}
 		}
-		notes := append([]string{}, ch.rec.Memory.Notes...)
+		// The mind (playkit 10.10): every so often the character thinks back over its life (memories, lessons,
+		// self, story, goal); this also takes in the notes, in place of compaction.
+		reflect := k.ReflectDue(ch.rec.Memory)
+		var rin playkit.TurnInput
+		if reflect {
+			rin = playkit.TurnInput{Character: ch.playkitChar(), Observation: ch.rec.Obs, Me: ch.rec.Me, Memory: ch.rec.Memory, Map: wmap}
+		}
 		ch.mu.Unlock()
-		if needCompact {
-			msgs, cschema := k.CompactionTurn(ch.rec.Name, notes)
-			if r, err := c.eng.infer(ctx, engineRequest(msgs, &cschema, 400, k, nil)); err == nil {
-				ch.mu.Lock()
-				ch.rec.Memory.Notes = k.ApplyCompaction(r.Text, ch.rec.Memory.Notes)
+		if reflect {
+			choices := k.GoalChoices(doc, rin)
+			msgs, rschema := k.ReflectTurn(rin, choices)
+			raw := ""
+			if r, err := c.eng.infer(ctx, engineRequest(msgs, &rschema, k.Mind.MaxTokens, k, nil)); err == nil {
+				raw = r.Text
+			}
+			ch.mu.Lock()
+			done := k.ApplyReflection(raw, &ch.rec.Memory, choices)
+			goalNow := "-"
+			if mind := ch.rec.Memory.Mind; mind != nil && mind.Goal != nil {
+				goalNow = mind.Goal.Label
+			}
+			if done {
 				ch.rec.Stats.Compactions++
-				ch.mu.Unlock()
-				c.addLog(ch, LogEntry{Kind: "system", Text: c.tr("memory")})
-			} else {
-				ch.mu.Lock()
-				ch.rec.Memory.Notes = k.ApplyCompaction("", ch.rec.Memory.Notes)
-				ch.mu.Unlock()
+			}
+			ch.mu.Unlock()
+			if done {
+				c.addLog(ch, LogEntry{Kind: "system", Text: c.tr("memory", playkit.Clip(goalNow, 120))})
 			}
 		}
 		if moved {

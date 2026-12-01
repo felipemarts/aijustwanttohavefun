@@ -12,7 +12,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { resolve as resolvePath } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { Playkit, chatInputFrom, menuNames, chatLinesFrom, memoryFrom, memoryTo, recentFrom, turnInputFrom, worldFrom, worldTo, type Menu, type Message } from '../src/playkit/index.ts';
+import { Playkit, chatInputFrom, menuNames, chatLinesFrom, memoryFrom, memoryTo, mindTo, recentFrom, turnInputFrom, worldFrom, worldTo, type GoalChoice, type Menu, type Message } from '../src/playkit/index.ts';
 import { arr, canon, equal, formatNumber, get, num, obj, parse, quote, text, write, type JV } from '../src/playkit/jv.ts';
 import { clip, clipWords, oneLine, plain, quoted, render, stripName } from '../src/playkit/text.ts';
 import { PLAYKIT_JSON, TEMPLATES } from '../src/playkit/kit-data.ts';
@@ -24,6 +24,8 @@ const cases = (name: string): JV[] => arr(get(load(name), 'cases'));
 const pk = new Playkit();
 const doc = pk.parseSchemaDoc(readFileSync(new URL('vectors/schema.json', dir), 'utf8'));
 const messagesValue = (msgs: Message[]): JV => msgs.map((m) => obj(['role', m.role], ['content', m.content]));
+/** As Go marshals a []GoalChoice: null when empty. */
+const choicesValue = (cs: GoalChoice[]): JV => (cs.length ? cs.map((g) => obj(['id', g.id], ['label', g.label])) : null);
 
 /** The Go test's `check`: canonical equality, and exact member order inside `schema`. */
 function check(c: JV, got: JV, label: string): void {
@@ -58,8 +60,16 @@ describe.skipIf(!sameVersion)('playkit golden vectors', () => {
   const plannerCases = cases('planner.json');
   it.each(plannerCases.map((c, i) => [text(get(c, 'name')), i] as const))('planner: %s', (name, i) => {
     const c = plannerCases[i]!;
-    const turn = pk.buildTurn(doc, { ...turnInputFrom(get(c, 'input')!), map: worldMap });
+    const input = { ...turnInputFrom(get(c, 'input')!), map: worldMap };
+    const turn = pk.buildTurn(doc, input);
     const got = obj(['mode', turn.mode], ['end', turn.end], ['menu', menuNames(turn.menu)], ['messages', messagesValue(turn.messages)], ['schema', turn.menu.schema]);
+    // README 10.10: the goal a chosen action stands for, and the goals a reflection may choose here.
+    const choose = get(c, 'choose');
+    if (choose !== undefined) {
+      const g = pk.goalOf(turn.menu, text(get(choose, 'action')), get(choose, 'params') ?? null);
+      got.set('goal', obj(['id', g.id], ['label', g.label]));
+    }
+    if (get(c, 'choices') === true) got.set('choices', choicesValue(pk.goalChoices(doc, input)));
     const want = get(c, 'expect');
     arr(get(want, 'messages')).forEach((m, k) => expect(turn.messages[k]?.content, `${name} message ${k}`).toBe(text(get(m, 'content'))));
     check(c, got, name);
@@ -170,12 +180,26 @@ describe.skipIf(!sameVersion)('playkit golden vectors', () => {
           need: get(u, 'need') ?? null,
           data: get(u, 'data') ?? null,
           me: get(u, 'me') ?? null,
+          goal: text(get(u, 'goal')),
+          goalLabel: text(get(u, 'goalLabel')),
         });
         check(c, obj(['memory', memoryTo(m)]), label);
         break;
       }
       case 'stuck':
         check(c, pk.stuckReason(memoryFrom(get(c, 'memory'))), label);
+        break;
+      case 'reflect': {
+        const input = turnInputFrom(get(c, 'input')!);
+        const choices: GoalChoice[] = arr(get(c, 'choices')).map((x) => ({ id: text(get(x, 'id')), label: text(get(x, 'label')) }));
+        const t = pk.reflectTurn(input, choices);
+        const m = input.memory;
+        const applied = pk.applyReflection(text(get(c, 'raw')), m, choices);
+        check(c, obj(['messages', messagesValue(t.messages)], ['schema', t.schema], ['applied', applied], ['notes', [...m.notes]], ['mind', m.mind ? mindTo(m.mind) : null]), label);
+        break;
+      }
+      case 'due':
+        check(c, pk.reflectDue(memoryFrom(get(c, 'memory'))), label);
         break;
       case 'compaction': {
         const notes = arr(get(c, 'notes')).map((x) => text(x));

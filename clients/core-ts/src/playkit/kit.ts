@@ -75,9 +75,36 @@ export type Config = {
   /** Playkit v2 (README 10.7): `CharacterSummary.stuck`. */
   stuck: { window: number; refused: number; noProgressTurns: number; lostTurns: number; progressActions: string[] };
   engine: { timeoutBaseSeconds: number; floorTokensPerSecond: number; backoffSeconds: number };
+  /** README 10.10: the mind (reflection, memories, lessons, self, goal). */
+  mind: {
+    reflectEvery: number;
+    reflectMin: number;
+    reflectMarks: number;
+    memories: number;
+    shown: number;
+    memoryText: number;
+    about: number;
+    ops: number;
+    lessons: number;
+    lessonOps: number;
+    moodText: number;
+    traits: number;
+    likes: number;
+    wordText: number;
+    styleText: number;
+    storyText: number;
+    whyText: number;
+    marks: number;
+    markText: number;
+    markActions: string[];
+    choices: number;
+    goalTurns: number;
+    exploreMoves: number;
+    maxTokens: number;
+  };
 };
 
-export type TemplateName = 'system' | 'turn' | 'retry' | 'chat' | 'compact';
+export type TemplateName = 'system' | 'turn' | 'retry' | 'chat' | 'compact' | 'reflect';
 
 const own = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 
@@ -88,7 +115,7 @@ export class Kit {
   constructor(config: Config = JSON.parse(PLAYKIT_JSON) as Config, templates: Record<string, string> = TEMPLATES) {
     this.config = config;
     const t = {} as Record<TemplateName, string>;
-    for (const name of ['system', 'turn', 'retry', 'chat', 'compact'] as const) {
+    for (const name of ['system', 'turn', 'retry', 'chat', 'compact', 'reflect'] as const) {
       const tpl = templates[name];
       if (typeof tpl !== 'string') throw new Error(`playkit: missing template ${name}`);
       t[name] = tpl.replace(/\r\n/g, '\n');

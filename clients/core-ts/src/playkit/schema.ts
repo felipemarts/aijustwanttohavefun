@@ -48,9 +48,10 @@ export function parseSchemaDoc(body: string | JV): SchemaDoc {
 
 /**
  * One entry of the menu. v2: `label` says why the planner offers it (shown after the AP cost); `chat` is a quoted
- * line shown under it, inside <chat>.
+ * line shown under it, inside <chat>. `goal` (README 10.10): the goal this option stands for (a goal id, maybe with a
+ * {param}); choosing it makes it the character's goal.
  */
-export type MenuAction = { name: string; ap: number; params: JV; signatures: string[]; label?: string; chat?: string };
+export type MenuAction = { name: string; ap: number; params: JV; signatures: string[]; label?: string; chat?: string; goal?: string };
 /** v2: `said` holds the character's last utterances and the tone examples; a new one too close to any is refused. */
 export type Menu = { actions: MenuAction[]; schema: JObj; said: string[] };
 

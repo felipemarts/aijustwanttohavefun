@@ -75,6 +75,8 @@ type Memory struct {
 	// Needs (10.9): what the game said refused actions lack, until met; Offers: the quests on offer (quest_list).
 	Needs  []Pending `json:"needs,omitempty"`
 	Offers *Offers   `json:"offers,omitempty"`
+	// Mind (10.10): memories, lessons, self, story and goal, shaped by the character in reflection turns.
+	Mind *Mind `json:"mind,omitempty"`
 }
 
 // Blocked is an exit the game refused: Age counts the turns since.
@@ -157,7 +159,7 @@ func level(obs jv.Value) string {
 }
 
 // SystemPrompt renders system.txt.
-func (k *Kit) SystemPrompt(c Character, lvl string) string {
+func (k *Kit) SystemPrompt(c Character, lvl string, mind *Mind) string {
 	wish := Plain(c.Wish, k.Lim("wishText"))
 	if wish == "" {
 		wish = "none; play as you like."
@@ -172,6 +174,7 @@ func (k *Kit) SystemPrompt(c Character, lvl string) string {
 		"class":         c.Class,
 		"persona":       persona,
 		"wish":          wish,
+		"self":          k.selfLine(mind),
 		"language_name": k.LanguageName(c.Language),
 	})
 }
@@ -685,8 +688,15 @@ func actionsBlock(menu Menu) string {
 
 // BuildTurn assembles the turn: system prompt, user prompt and the menu with its decision schema.
 func (k *Kit) BuildTurn(doc *SchemaDoc, in TurnInput) Turn {
-	menu := k.BuildMenu(doc, in.Observation, in.Me, in.Character.AllowPvp, in.Character.Name, Resting(doc, in.Last, in.Memory.Recent))
+	rest := Resting(doc, in.Last, in.Memory.Recent)
+	menu := k.BuildMenu(doc, in.Observation, in.Me, in.Character.AllowPvp, in.Character.Name, rest)
 	plan := k.BuildPlan(menu, in)
+	if len(plan.Menu) == 0 && plan.End == "" && len(rest) > 0 {
+		// Resting an action is for variety, never at the cost of an empty menu: the session would end, no turn would
+		// pass, and the action would rest for ever.
+		menu = k.BuildMenu(doc, in.Observation, in.Me, in.Character.AllowPvp, in.Character.Name, nil)
+		plan = k.BuildPlan(menu, in)
+	}
 	menu.Actions = plan.Menu
 	menu.Schema = k.decisionSchema(menu.Actions)
 	menu.Said = append(append([]string{}, in.Memory.Said...), k.VoiceExamples(in.Character.Language)...)
@@ -701,6 +711,7 @@ func (k *Kit) BuildTurn(doc *SchemaDoc, in TurnInput) Turn {
 		"happened": k.happenedBlock(in.Last, in.Events),
 		"chat":     k.ChatBlock(in.Memory.Chat),
 		"notes":    k.NotesBlock(in.Memory.Notes),
+		"mind":     k.mindBlock(in.Memory.Mind, in.Observation, in.Me),
 		"recent":   k.RecentBlock(in.Memory.Recent),
 		"owner":    k.ownerBlock(in.Command, in.Me),
 		"actions":  actionsBlock(menu),
@@ -708,7 +719,7 @@ func (k *Kit) BuildTurn(doc *SchemaDoc, in TurnInput) Turn {
 	})
 	return Turn{
 		Messages: []Message{
-			{Role: "system", Content: k.SystemPrompt(in.Character, level(in.Observation))},
+			{Role: "system", Content: k.SystemPrompt(in.Character, level(in.Observation), in.Memory.Mind)},
 			{Role: "user", Content: user},
 		},
 		Menu: menu,
