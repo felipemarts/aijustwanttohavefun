@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@ajwf/sdk": "workspace:*",
-    "@anthropic-ai/sdk": "^1.14.0"
+    "@anthropic-ai/sdk": "^1.15.0"
   },
   "devDependencies": {
     "@ajwf/server": "workspace:*"
