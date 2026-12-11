@@ -24,6 +24,6 @@
     "@ajwf/server": "workspace:*",
     "@ajwf/shared": "workspace:*",
     "pg": "^8.23.1",
-    "ws": "^8.23.0"
+    "ws": "^8.23.1"
   }
 }
